@@ -167,7 +167,9 @@ class AILS:
         """
         xlag = [1] * self.n_inputs
 
-        object_qit = RegressorDictionary(xlag=xlag, ylag=[1])
+        object_qit = RegressorDictionary(
+            xlag=xlag, ylag=[1], basis_function=Polynomial(degree=self.degree)
+        )
         # Given xlag and ylag equal to 1, there is no repetition of terms, which is
         # ideal for building qit.
         qit = object_qit.regressor_space(n_inputs=self.n_inputs) // 1000
