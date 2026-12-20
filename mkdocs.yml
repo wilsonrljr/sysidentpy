@@ -139,6 +139,7 @@ plugins:
             Tutorials: Tutoriais
             How to: Como fazer
             API: API
+            Model Analysis: Análise de Modelos
             How to contribute: Como contribuir
             Documentation: Documentação
             Documentation Overview: Visão Geral da Documentação
@@ -155,6 +156,7 @@ plugins:
             Estatidados Meetup: Estatidados Meetup
             Features: Funcionalidades
             Your First Model: Seu Primeiro Modelo
+            Equilibrium and Local Stability Analysis: Análise de equilíbrios e estabilidade local
             Model with Multiple Inputs: Modelo com Múltiplas Entradas
             Parameter Estimation - Overview: Estimação de Parâmetros - Visão Geral
             Basis Function - Overview: Funções Base - Visão Geral
@@ -228,6 +230,9 @@ plugins:
             Sponsors: Patrocinadores
             Overview: Resumen
             Quickstart Guide: Guía rápida
+            Tutorials: Tutoriales
+            Features: Funcionalidades
+            Equilibrium and Local Stability Analysis: Análisis de equilibrios y estabilidad local
             Introduction to NARMAX: Introducción a NARMAX
             Array API Standard - Benchmark: Benchmark del Estándar Array API
             License: Licencia
@@ -314,6 +319,7 @@ nav:
               - AOLS - Overview: user-guide/tutorials/aols-overview.md
               - NFIR - Overview: user-guide/tutorials/NFIR-model-overview.md
               - Importance of Extended Least Squares: user-guide/tutorials/importance-of-extended-least-squares.md
+              - Equilibrium and Local Stability Analysis: user-guide/tutorials/equilibrium-and-local-stability-analysis.md
           - Electrical and Mechanical Systems:
               - Modeling a Magneto-Rheological Damper Device: user-guide/tutorials/modeling-a-magneto-rheological-damper-device.md
               - Silver Box System: user-guide/tutorials/silver-box-system.md
@@ -343,6 +349,7 @@ nav:
           - Simulating Existing Models: user-guide/how-to/simulating-existing-models.md
           - Use Extended Least Squares: user-guide/how-to/use-extended-least-squares.md
       - API:
+          - Model Analysis: user-guide/API/model-analysis.md
           - NARMAX Base: user-guide/API/narmax-base.md
           - OFR Base: user-guide/API/ofr-base.md
           - Basis Functions: user-guide/API/basis-function.md
