@@ -1,22 +1,23 @@
 """Affine Information Least Squares for NARMAX models."""
 
-from typing import Tuple, List
+from fractions import Fraction
+from typing import List, Optional, Tuple
 
 import numpy as np
 
 from sysidentpy._lib._array_api import get_namespace, _require_numpy_namespace
 from sysidentpy.basis_function import Polynomial
-from sysidentpy.utils.information_matrix import build_input_output_matrix
 from sysidentpy.narmax_base import RegressorDictionary
+from sysidentpy.utils.check_arrays import check_length
+from sysidentpy.utils.information_matrix import (
+    _real_matrix,
+    build_input_output_matrix,
+)
+from sysidentpy.utils.lags import get_lag_from_regressor_code
 from sysidentpy.utils.simulation import (
     get_index_from_regressor_code,
-    list_output_regressor_code,
     list_input_regressor_code,
-)
-
-from sysidentpy.utils.lags import (
-    get_lag_from_regressor_code,
-    get_max_lag_from_model_code,
+    list_output_regressor_code,
 )
 
 
@@ -46,9 +47,9 @@ def get_term_clustering(qit: np.ndarray) -> np.ndarray:
     ...                 [2, 2, 3]])
     >>> result = get_term_clustering(qit)
     >>> print(result)
-    [[1. 2. 0. 0.]
-    [2. 0. 1. 0.]
-    [0. 2. 1. 0.]]
+    [[1 2 0]
+     [2 0 1]
+     [0 2 1]]
 
     Notes
     -----
@@ -59,12 +60,106 @@ def get_term_clustering(qit: np.ndarray) -> np.ndarray:
 
     """
     max_value = int(np.max(qit))
-    counts_matrix = np.zeros((qit.shape[0], max_value))
+    counts_matrix = np.zeros((qit.shape[0], max_value), dtype=int)
 
     for k in range(1, max_value + 1):
         counts_matrix[:, k - 1] = np.sum(qit == k, axis=1)
 
-    return counts_matrix.astype(int)
+    return counts_matrix
+
+
+def _validate_weights(weights, n_objectives):
+    """Check that each candidate assigns one weight to each active objective."""
+    if weights is None and n_objectives == 1:
+        return np.ones((1, 1))
+
+    weights = np.asarray(weights)
+    if weights.ndim != 2 or weights.shape[0] != n_objectives or weights.shape[1] == 0:
+        raise ValueError(
+            f"weighing_matrix must have one row per objective ({n_objectives}) "
+            "and at least one column."
+        )
+    weights = _real_matrix(weights, "weighing_matrix")
+    if np.any(weights < 0) or np.any(np.all(weights == 0, axis=0)):
+        raise ValueError(
+            "weighing_matrix must contain non-negative weights with at least "
+            "one positive weight per column."
+        )
+    return weights
+
+
+def _static_points(x, y, n_inputs):
+    """Collect the output and inputs at each operating point."""
+    x = _real_matrix(x, "x_static")
+    y = _real_matrix(y, "y_static")
+    if y.size == 0:
+        raise ValueError("At least one operating point is required.")
+    if y.ndim != 2 or y.shape[1] != 1 or x.shape != (len(y), n_inputs):
+        raise ValueError("Expected one output and one column per input at each point.")
+    return np.column_stack((y, x))
+
+
+def _monomial(points, powers):
+    """Evaluate one term cluster at all operating points."""
+    values = np.ones(len(points), dtype=points.dtype)
+    for variable in np.flatnonzero(powers):
+        values *= points[:, variable] ** int(powers[variable])
+    return values
+
+
+def _static_column(points, powers, gain):
+    """Evaluate a monomial or its total derivatives along the input channels."""
+    if gain is None:
+        return _monomial(points, powers)
+
+    derivatives = np.zeros_like(gain)
+    for variable in np.flatnonzero(powers):
+        reduced = powers.copy()
+        reduced[variable] -= 1
+        partial = int(powers[variable]) * _monomial(points, reduced)
+        if variable == 0:
+            derivatives += partial[:, None] * gain
+        else:
+            derivatives[:, variable - 1] += partial
+    return derivatives.ravel()
+
+
+def _evaluate_static_column(points, powers, gain):
+    """Split a failing batch until exact arithmetic is needed for a single point."""
+    try:
+        return _static_column(points, powers, gain)
+    except FloatingPointError:
+        if len(points) == 1:
+            exact = np.vectorize(Fraction, otypes=[object])
+            exact_gain = None if gain is None else exact(gain)
+            return _static_column(exact(points), powers, exact_gain).astype(float)
+
+    middle = len(points) // 2
+    halves = (slice(None, middle), slice(middle, None))
+    return np.concatenate(
+        [
+            _evaluate_static_column(
+                points[part], powers, None if gain is None else gain[part]
+            )
+            for part in halves
+        ]
+    )
+
+
+def _static_information(points, mapping, gain=None):
+    """Build the static or gain regressors and their least-squares products."""
+    R, powers = mapping
+    if gain is not None and gain.shape != points[:, 1:].shape:
+        raise ValueError("Expected one gain per operating point and input.")
+
+    rows = len(points) if gain is None else gain.size
+    columns = np.empty((len(powers), rows))
+    with np.errstate(over="raise", under="raise", invalid="raise"):
+        for column, exponents in zip(columns, powers, strict=True):
+            column[:] = _evaluate_static_column(points, exponents, gain)
+    regressors = columns.T @ R
+    target = points[:, :1] if gain is None else gain.reshape(-1, 1)
+    return regressors, regressors.T @ regressors, regressors.T @ target
 
 
 def get_cost_function(y: np.ndarray, psi: np.ndarray, theta: np.ndarray) -> np.ndarray:
@@ -113,8 +208,11 @@ class AILS:
         Flag indicating the presence of data related to steady-state gain.
     static_function : bool, default=True
         Flag indicating the presence of data concerning static function.
-    final_model : ndarray, default=[[0], [0]]
+    final_model : ndarray, default=[[0]]
         Model code representation.
+    normalize : bool, default=True
+        Scale each objective and the Euclidean norm by their respective maxima.
+        An all-zero objective or norm remains zero.
 
     References
     ----------
@@ -139,151 +237,73 @@ class AILS:
         self.static_function = static_function
         self.normalize = normalize
 
-    def build_linear_mapping(self):
-        """Assemble the linear mapping matrix R using the regressor-space method.
-
-        This function constructs the linear mapping matrix R, which plays a key role in
-        mapping the parameter vector to the cluster coefficients. It also generates a
-        row matrix qit that assists in locating terms within the linear mapping matrix.
-        This qit matrix is later used in creating the static regressor matrix (Q).
+    def build_linear_mapping(self) -> Tuple[np.ndarray, np.ndarray]:
+        """Group regressors that become the same monomial at equilibrium.
 
         Returns
         -------
-        R : ndarray of int
-            A constant matrix of ones and zeros that maps the parameter vector to
-            cluster coefficients.
-        qit : ndarray of int
-            A row matrix that helps locate terms within the linear mapping matrix R and
-            is used in the creation of the static regressor matrix (Q).
-
-        Notes
-        -----
-        The linear mapping matrix R is constructed using the regressor-space method.
-        It plays a crucial role in the parameter estimation process, facilitating the
-        mapping of parameter values to cluster coefficients. The qit matrix aids in
-        term localization within the linear mapping matrix R and is subsequently used
-        to build the static regressor matrix (Q).
-
+        R : ndarray of shape (n_clusters, n_parameters)
+            Indicator matrix mapping model parameters to cluster coefficients.
+        qit : ndarray of shape (n_clusters, n_inputs + 1)
+            Monomial exponents for the output followed by each input.
         """
-        xlag = [1] * self.n_inputs
-
-        object_qit = RegressorDictionary(
-            xlag=xlag, ylag=[1], basis_function=Polynomial(degree=self.degree)
-        )
-        # Given xlag and ylag equal to 1, there is no repetition of terms, which is
-        # ideal for building qit.
-        qit = object_qit.regressor_space(n_inputs=self.n_inputs) // 1000
-        model = self.final_model // 1000
-        R = np.all(qit[:, None, :] == model, axis=2).astype(int)
-        # Find rows with all zeros in R (sum of row elements is 0)
-        null_rows = list(np.where(np.sum(R, axis=1) == 0)[0])
-
-        R = np.delete(R, null_rows, axis=0)
-        qit = np.delete(qit, null_rows, axis=0)
-        return R, get_term_clustering(qit)
+        factors = np.sort(self.final_model // 1000, axis=1)
+        clusters, indices = np.unique(factors, axis=0, return_inverse=True)
+        R = (np.arange(len(clusters))[:, None] == indices.reshape(-1)).astype(int)
+        return R, get_term_clustering(clusters)
 
     def build_static_function_information(
         self, x_static: np.ndarray, y_static: np.ndarray
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Construct a matrix of static regressors for a NARMAX model.
+        """Evaluate the static regressors at supplied operating points.
 
         Parameters
         ----------
-        y_static : array-like, shape (n_samples_static_function,)
-            Output of the static function.
-        x_static : array-like, shape (n_samples_static_function,)
-            Static function input.
+        x_static : array-like, shape (n_points, n_inputs)
+            Constant inputs. A vector is accepted for a single input.
+        y_static : array-like, shape (n_points,) or (n_points, 1)
+            Output at each operating point.
 
         Returns
         -------
-        Q_dot_R : ndarray of floats, shape (n_samples_static_function, n_parameters)
-            The result of multiplying the matrix of static regressors (Q) with the
-            linear mapping matrix (R), where n_parameters is the number of model
-            parameters.
-        static_covariance: ndarray of floats, shape (n_parameters, n_parameters)
-            The covariance QR'QR
-        static_response: ndarray of floats, shape (n_parameters,)
-            The response QR'y
-
-        Notes
-        -----
-        This function constructs a matrix of static regressors (Q) based on the provided
-        static function outputs (y_static) and inputs (X_static). The linear mapping
-        matrix (R) should be precomputed before calling this function. The result
-        Q_dot_R represents the static regressors for the NARMAX model.
-
+        QR : ndarray of shape (n_points, n_parameters)
+            Values of the model regressors at the supplied points.
+        static_covariance : ndarray of shape (n_parameters, n_parameters)
+            Gram matrix of the static regressors.
+        static_response : ndarray of shape (n_parameters, 1)
+            Product of the transposed regressors and the static output.
         """
-        R, qit = self.build_linear_mapping()
-        Q = y_static ** qit[:, 0]
-        for k in range(self.n_inputs):
-            Q *= x_static ** qit[:, 1 + k]
-
-        Q = Q.reshape(len(y_static), len(qit))
-
-        QR = Q.dot(R)
-        static_covariance = QR.T.dot(QR)
-        static_response = QR.T.dot(y_static)
-        return QR, static_covariance, static_response
+        points = _static_points(x_static, y_static, self.n_inputs)
+        return _static_information(points, self.build_linear_mapping())
 
     def build_static_gain_information(
         self, x_static: np.ndarray, y_static: np.ndarray, gain: np.ndarray
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Construct a matrix of static regressors referring to the derivative (gain).
+        """Build affine constraints on the incremental gain at supplied points.
 
         Parameters
         ----------
-        y_static : array-like, shape (n_samples_static_function,)
-            Output of the static function.
-        x_static : array-like, shape (n_samples_static_function,)
-            Static function input.
-        gain : array-like, shape (n_samples_static_gain,)
-            Static gain input.
+        x_static : array-like, shape (n_points, n_inputs)
+            Constant inputs at each operating point.
+        y_static : array-like, shape (n_points,) or (n_points, 1)
+            Output at each operating point.
+        gain : array-like, shape (n_points, n_inputs)
+            Reference partial derivative of the output with respect to each input,
+            holding the other inputs fixed. A vector is accepted for a single input.
 
         Returns
         -------
-        HR : ndarray of floats, shape (n_samples_static_function, n_parameters)
-            The matrix of static regressors for the derivative (gain) multiplied by the
-            linear mapping matrix R.
-        gain_covariance : ndarray of floats, shape (n_parameters, n_parameters)
-            The covariance matrix (HR'HR) for the gain-related regressors.
-        gain_response : ndarray of floats, shape (n_parameters,)
-            The response vector (HR'y) for the gain-related regressors.
-
-        Notes
-        -----
-        This function constructs a matrix of static regressors (G+H) for the derivative
-        (gain) based on the provided static function outputs (y_static), inputs
-        (X_static), and gain values. The linear mapping matrix (R) should be
-        precomputed before calling this function.
-
+        HR : ndarray of shape (n_points * n_inputs, n_parameters)
+            Affine regressors ordered by point, then input. Each row represents
+            the total derivative along that input using the supplied reference gain.
+        gain_covariance : ndarray of shape (n_parameters, n_parameters)
+            Gram matrix of the affine regressors.
+        gain_response : ndarray of shape (n_parameters, 1)
+            Product of the transposed regressors and the reference gains.
         """
-        R, qit = self.build_linear_mapping()
-        H = np.zeros((len(y_static), len(qit)))
-        G = np.zeros((len(y_static), len(qit)))
-        for i in range(len(y_static)):
-            for j in range(1, len(qit)):
-                if y_static[i, 0] == 0:
-                    if (qit[j, 0]) == 1:
-                        H[i, j] = gain[i][0]
-                    else:
-                        H[i, j] = 0
-                else:
-                    H[i, j] = (gain[i] * qit[j, 0] * y_static[i, 0] ** (qit[j, 0] - 1))[
-                        0
-                    ]
-                for k in range(self.n_inputs):
-                    if x_static[i, k] == 0:
-                        if (qit[j, 1 + k]) == 1:
-                            G[i, j] = 1
-                        else:
-                            G[i, j] = 0
-                    else:
-                        G[i, j] = qit[j, 1 + k] * x_static[i, k] ** (qit[j, 1 + k] - 1)
-
-        HR = (G + H).dot(R)
-        gain_covariance = HR.T.dot(HR)
-        gain_response = HR.T.dot(gain)
-        return HR, gain_covariance, gain_response
+        points = _static_points(x_static, y_static, self.n_inputs)
+        gain = _real_matrix(gain, "gain")
+        return _static_information(points, self.build_linear_mapping(), gain)
 
     def build_system_data(
         self,
@@ -308,20 +328,13 @@ class AILS:
             A list containing data components, including the target data (y),
             static gain data (if present), and static function data (if present).
 
-        Notes
-        -----
-        This method constructs a list of data components that are used in the NARMAX
-        system identification process. The components may include the target data (y),
-        static gain data (if enabled), and static function data (if enabled).
-
         """
-        if not self.static_gain:
-            return [y] + [static_function]
-
-        if not self.static_function:
-            return [y] + [static_gain]
-
-        return [y] + [static_gain] + [static_function]
+        data = [y]
+        if self.static_gain:
+            data.append(static_gain)
+        if self.static_function:
+            data.append(static_function)
+        return data
 
     def build_affine_data(
         self, psi: np.ndarray, HR: np.ndarray, QR: np.ndarray
@@ -330,7 +343,7 @@ class AILS:
 
         Parameters
         ----------
-        psi : ndarray of floats, shape (n_samples, n_parameters)
+        psi : ndarray of shape (n_samples - max_lag, n_parameters)
             The matrix of dynamic regressors.
         HR : ndarray of floats, shape (n_samples_static_gain, n_parameters)
             The matrix of static gain regressors.
@@ -344,24 +357,16 @@ class AILS:
             regressors (psi), static gain regressors (if present), and static function
             regressors (if present).
 
-        Notes
-        -----
-        This method constructs a list of affine data components used in the NARMAX
-        modeling process. The components may include the matrix of static regressors
-        (psi), static gain regressors (if enabled), and static function regressors
-        (if enabled).
-
         """
-        if not self.static_gain:
-            return [psi] + [QR]
-
-        if not self.static_function:
-            return [psi] + [HR]
-
-        return [psi] + [HR] + [QR]
+        data = [psi]
+        if self.static_gain:
+            data.append(HR)
+        if self.static_function:
+            data.append(QR)
+        return data
 
     def build_psi(self, X: np.ndarray, y: np.ndarray) -> np.ndarray:
-        """Build the matrix of dynamic regressor for NARMAX modeling.
+        """Build dynamic regressors and align `final_model` with their columns.
 
         Parameters
         ----------
@@ -372,133 +377,169 @@ class AILS:
 
         Returns
         -------
-        psi : ndarray of floats, shape (n_samples, n_parameters)
+        psi : ndarray of shape (n_samples - max_lag, n_parameters)
             The matrix of dynamic regressors.
 
+        Raises
+        ------
+        ValueError
+            If inputs or outputs are invalid, no samples remain after lagging,
+            or a requested term is missing or duplicated.
+
         """
-        psi_builder = RegressorDictionary()
+        psi, _ = self._build_dynamic_data(X, y)
+        return psi
+
+    def _build_dynamic_data(self, X, y) -> Tuple[np.ndarray, np.ndarray]:
+        """Build the regressors and align the response with the lagged samples."""
+        xp = get_namespace(X, y)
+        _require_numpy_namespace(xp, feature="AILS", dependency="SciPy")
+        X = _real_matrix(X, "X")
+        y = _real_matrix(y, "y")
+        if X.ndim != 2 or X.shape[1] != self.n_inputs:
+            raise ValueError(f"Expected {self.n_inputs} input columns in X.")
+        if y.ndim != 2 or y.shape[1] != 1:
+            raise ValueError("Expected one output per sample in y.")
+        check_length(X, y)
+
         xlag_code = list_input_regressor_code(self.final_model)
         ylag_code = list_output_regressor_code(self.final_model)
         xlag = get_lag_from_regressor_code(xlag_code)
         ylag = get_lag_from_regressor_code(ylag_code)
-        self.max_lag = get_max_lag_from_model_code(self.final_model)
+        max_lag = max(xlag, ylag)
+        if len(y) <= max_lag:
+            raise ValueError(f"The number of samples must exceed max_lag ({max_lag}).")
         if self.n_inputs != 1:
-            xlag = self.n_inputs * [list(range(1, self.max_lag + 1))]
+            xlag = self.n_inputs * [list(range(1, max_lag + 1))]
 
-        psi_builder.xlag = xlag
-        psi_builder.ylag = ylag
-        regressor_code = psi_builder.regressor_space(self.n_inputs)
-        pivv = get_index_from_regressor_code(regressor_code, self.final_model)
-        self.final_model = regressor_code[pivv]
+        basis_function = Polynomial(degree=self.degree)
+        regressor_code = RegressorDictionary(
+            xlag=xlag, ylag=ylag, basis_function=basis_function
+        ).regressor_space(self.n_inputs)
+        # The expanded lag space lists each monomial's factors in descending order.
+        model_code = np.sort(self.final_model, axis=1)[:, ::-1]
+        pivv = get_index_from_regressor_code(regressor_code, model_code)
+        if pivv.size != len(model_code):
+            raise ValueError(
+                "Each row of final_model must match a distinct polynomial regressor."
+            )
 
         lagged_data = build_input_output_matrix(x=X, y=y, xlag=xlag, ylag=ylag)
 
-        psi = Polynomial(degree=self.degree).fit(
+        psi = basis_function.fit(
             lagged_data,
-            max_lag=self.max_lag,
+            max_lag=max_lag,
             ylag=ylag,
             xlag=xlag,
             predefined_regressors=pivv,
         )
-        return psi
+        self.final_model = regressor_code[pivv]
+        self.max_lag = max_lag
+        return psi, y[max_lag:]
 
     def estimate(
         self,
-        y_static: np.ndarray = np.zeros(1),
-        X_static: np.ndarray = np.zeros(1),
-        gain: np.ndarray = np.zeros(1),
-        y: np.ndarray = np.zeros(1),
-        X: np.ndarray = np.zeros((1, 1)),
-        weighing_matrix: np.ndarray = np.zeros((1, 1)),
+        y_static: Optional[np.ndarray] = None,
+        X_static: Optional[np.ndarray] = None,
+        gain: Optional[np.ndarray] = None,
+        y: Optional[np.ndarray] = None,
+        X: Optional[np.ndarray] = None,
+        weighing_matrix: Optional[np.ndarray] = None,
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.int64]:
         """Estimate the parameters via multi-objective techniques.
 
         Parameters
         ----------
-        y_static : array-like of shape = n_samples_static_function, default = ([0])
-            Output of static function.
-        X_static : array-like of shape = n_samples_static_function, default = ([0])
-            Static function input.
-        gain : array-like of shape = n_samples_static_gain, default = ([0])
-            Static gain input.
-        y : array-like of shape = n_samples, default = ([0])
+        y_static : array-like of shape (n_points,) or (n_points, 1)
+            Output at each operating point. Both ``y_static`` and ``X_static`` are
+            required when either static objective is enabled.
+        X_static : array-like of shape (n_points, n_inputs)
+            Constant inputs. A vector is accepted for a single input.
+        gain : array-like of shape (n_points, n_inputs)
+            Reference partial gains, required when ``static_gain=True``.
+        y : array-like of shape (n_samples,) or (n_samples, 1)
             The target data used in the identification process.
-        X : ndarray of floats, default = ([[0],[0]])
-            Matrix of static regressors.
-        weighing_matrix: ndarray
-            Weighing matrix for defining the weight of each objective.
+        X : ndarray of shape (n_samples, n_inputs)
+            Dynamic input data.
+        weighing_matrix : ndarray of shape (n_objectives, n_candidates)
+            Each column must contain non-negative weights with at least one
+            positive weight. Rows correspond to dynamic data, static function
+            and static gain, omitting disabled objectives.
+            For dynamic data alone, the default is a single unit weight.
 
         Returns
         -------
-        J : ndarray
-            Matrix referring to the objectives.
-        euclidean_norm : ndarray
-            Matrix of the Euclidean norm.
-        theta : ndarray
-            Matrix with parameters for each weight.
+        J : ndarray of shape (n_objectives, n_candidates)
+            Costs in the order dynamic data, static gain and static function,
+            omitting disabled objectives. With both static objectives enabled,
+            the last two rows are reversed relative to ``weighing_matrix``.
+        euclidean_norm : ndarray of shape (n_candidates,)
+            Euclidean norm of each cost vector, computed before normalization.
+        theta : ndarray of shape (n_candidates, n_parameters)
+            Estimated parameters for each set of weights.
         HR : ndarray
-            H matrix multiplied by R.
+            Gain regressors evaluated with the supplied reference gains.
         QR : ndarray
-            Q matrix multiplied by R.
-        position : ndarray, default = ([[0],[0]])
-            Position of the best theta set.
+            Static regressors evaluated at the supplied operating points.
+        position : int
+            Index of the candidate with the smallest Euclidean norm.
+
+        Raises
+        ------
+        ValueError
+            If required data are missing, complex or non-finite, the input channels
+            do not match the model, no observations remain after lagging, or the
+            weights do not match the enabled objectives.
 
         """
-        xp = get_namespace(X, y)
-        _require_numpy_namespace(xp, feature="AILS", dependency="SciPy")
-
-        psi = self.build_psi(X, y)
-        y = y[self.max_lag :]
+        psi, y = self._build_dynamic_data(X, y)
         HR, QR = np.zeros((1, 1)), np.zeros((1, 1))
-        n_parameters = weighing_matrix.shape[1]
-        num_objectives = self.static_function + self.static_gain + 1
-        euclidean_norm = np.zeros(n_parameters)
-        theta = np.zeros((n_parameters, self.final_model.shape[0]))
-        dynamic_covariance = psi.T.dot(psi)
-        dynamic_response = psi.T.dot(y)
+        dynamic_covariance = psi.T @ psi
+        dynamic_response = psi.T @ y
 
+        if self.static_function or self.static_gain:
+            points = _static_points(X_static, y_static, self.n_inputs)
+            mapping = self.build_linear_mapping()
+            y_static = points[:, :1]
         if self.static_function:
-            QR, static_covariance, static_response = (
-                self.build_static_function_information(X_static, y_static)
+            QR, static_covariance, static_response = _static_information(
+                points, mapping
             )
         if self.static_gain:
-            HR, gain_covariance, gain_response = self.build_static_gain_information(
-                X_static, y_static, gain
+            gain = _real_matrix(gain, "gain")
+            HR, gain_covariance, gain_response = _static_information(
+                points, mapping, gain
             )
-        J = np.zeros((num_objectives, n_parameters))
-        system_data = self.build_system_data(y, gain, y_static)
-        affine_information_data = self.build_affine_data(psi, HR, QR)
-        for i in range(n_parameters):
-            theta1 = weighing_matrix[0, i] * dynamic_covariance
-            theta2 = weighing_matrix[0, i] * dynamic_response
+            gain = gain.reshape(-1, 1)
 
-            w = 1
+        targets = self.build_system_data(y, gain, y_static)
+        regressors = self.build_affine_data(psi, HR, QR)
+        weighing_matrix = _validate_weights(weighing_matrix, len(targets))
+        n_candidates = weighing_matrix.shape[1]
+        J = np.empty((len(targets), n_candidates))
+        theta = np.empty((n_candidates, psi.shape[1]))
+        for i, weights in enumerate(weighing_matrix.T):
+            covariance = weights[0] * dynamic_covariance
+            response = weights[0] * dynamic_response
             if self.static_function:
-                theta1 += weighing_matrix[w, i] * static_covariance
-                theta2 += weighing_matrix[w, i] * static_response.reshape(-1, 1)
-                w += 1
-
+                covariance += weights[1] * static_covariance
+                response += weights[1] * static_response
             if self.static_gain:
-                theta1 += weighing_matrix[w, i] * gain_covariance
-                theta2 += weighing_matrix[w, i] * gain_response.reshape(-1, 1)
-                w += 1
+                covariance += weights[-1] * gain_covariance
+                response += weights[-1] * gain_response
 
-            tmp_theta = np.linalg.lstsq(theta1, theta2, rcond=None)[0]
-            theta[i, :] = tmp_theta.T
+            parameters = np.linalg.lstsq(covariance, response, rcond=None)[0]
+            theta[i] = parameters.ravel()
+            for j, (target, matrix) in enumerate(zip(targets, regressors, strict=True)):
+                J[j, i] = get_cost_function(target, matrix, parameters).item()
 
-            for j in range(num_objectives):
-                residuals = get_cost_function(
-                    system_data[j], affine_information_data[j], tmp_theta
-                )
-                J[j, i] = residuals.item()
-
-            euclidean_norm[i] = np.linalg.norm(J[:, i])
-
+        euclidean_norm = np.hypot.reduce(J, axis=0)
         if self.normalize is True:
-            J /= np.max(J, axis=1)[:, np.newaxis]
-            euclidean_norm /= np.max(euclidean_norm)
-
-            euclidean_norm = euclidean_norm / np.max(euclidean_norm)
+            maxima = np.max(J, axis=1, keepdims=True)
+            np.divide(J, maxima, out=J, where=maxima != 0)
+            max_norm = np.max(euclidean_norm)
+            if max_norm != 0:
+                euclidean_norm /= max_norm
 
         position = np.argmin(euclidean_norm)
         return (

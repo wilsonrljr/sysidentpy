@@ -95,19 +95,17 @@ def set_weights(
     Returns
     -------
     weights : ndarray of floats
-        An array containing the weights for each objective.
-
-    Notes
-    -----
-    This method calculates the weights to be assigned to different objectives in
-    multi-objective optimization. The choice of weights depends on the presence
-    of static function and static gain data. If both are present, a set of weights
-    for dynamic, gain, and static objectives is computed. If either static function
-    or static gain is absent, a simplified set of weights is generated.
+        Each column contains one set of weights for AILS. With both static
+        objectives enabled, the rows correspond to dynamic data, static function
+        and static gain. With one static objective, its weight is in the second row.
+        With dynamic data alone, the only weight is one.
 
     """
+    if not static_function and not static_gain:
+        return np.ones((1, 1))
+
     w1 = np.logspace(start=start, stop=stop, num=num, base=base)
-    if static_function is False or static_gain is False:
+    if not static_function or not static_gain:
         w2 = 1 - w1
         return np.vstack([w1, w2])
 
@@ -116,9 +114,9 @@ def set_weights(
     w3_grid = 1 - (w1_grid + w2_grid)
     mask = w1_grid + w2_grid <= 1
     dynamic_weight = np.flip(w1_grid[mask])
-    gain_weight = np.flip(w2_grid[mask])
-    static_weight = np.flip(w3_grid[mask])
-    return np.vstack([dynamic_weight, gain_weight, static_weight])
+    static_weight = np.flip(w2_grid[mask])
+    gain_weight = np.flip(w3_grid[mask])
+    return np.vstack([dynamic_weight, static_weight, gain_weight])
 
 
 def train_test_split(

@@ -5,12 +5,25 @@
 # License: BSD 3 clause
 
 import numpy as np
+
 from .._lib._array_api import _require_numpy_namespace, get_namespace
 from ..basis_function import Polynomial
 from ..parameter_estimation.estimators import LeastSquares
-from ..utils.check_arrays import num_features
-from ..utils.information_matrix import build_lagged_matrix
+from ..utils.information_matrix import _real_matrix, build_lagged_matrix
 from .ofr_base import OFRBase
+
+
+def _signal_column(data: np.ndarray, name: str) -> np.ndarray:
+    """Return a single input or output signal as a column."""
+    _require_numpy_namespace(
+        get_namespace(data),
+        feature="MERR",
+        dependency="NumPy operations for signal combination and orthogonalization",
+    )
+    signal = _real_matrix(data, name)
+    if signal.ndim != 2 or signal.shape[1] != 1:
+        raise ValueError(f"{name} must have one column for a SISO model.")
+    return signal
 
 
 class MERR(OFRBase):
@@ -25,13 +38,21 @@ class MERR(OFRBase):
     ----------
     weights : tuple of floats, default=(0.5, 0.5)
         Non-negative dynamic and static weights summing to one.
-        With weights=(1, 0), MERR is equivalent to FROLS when using the same model and estimator settings.
+        With weights=(1, 0) and include_initial_samples=False, MERR is
+        equivalent to FROLS with the same model and estimator settings.
     estimator : estimator object, default=LeastSquares()
         Estimator used on dynamic data.
     basis_function : Polynomial, default=Polynomial()
         Only polynomial basis functions are supported.
 
+    Notes
+    -----
     Other parameters follow FROLS.
+
+    With a positive static weight, ``fit`` releases the combined regressor
+    matrix to save memory. Subsequent calls to ``run_mss_algorithm`` or
+    ``information_criterion`` raise ``ValueError``. Use ``model.info_values``
+    when ``order_selection=True`` or call ``fit`` again to repeat selection.
 
     Examples
     --------
@@ -55,7 +76,7 @@ class MERR(OFRBase):
     def __init__(
         self,
         *,
-        weights: tuple = (0.5, 0.5),
+        weights: tuple[float, float] = (0.5, 0.5),
         ylag: int | list = 2,
         xlag: int | list = 2,
         elag: int | list = 2,
@@ -70,13 +91,13 @@ class MERR(OFRBase):
         err_tol: float | None = None,
         apress_lambda: float = 1.0,
     ):
-        values = np.asarray(weights, dtype=np.float64).ravel()
+        values = _real_matrix(weights, "weights").ravel()
         if values.shape != (2,):
             raise ValueError(
                 "weights must contain exactly two values (dynamic, static). "
                 f"Got {len(values)} values."
             )
-        if not np.all(np.isfinite(values)) or np.any(values < 0):
+        if np.any(values < 0):
             raise ValueError(f"weights must be finite and non-negative. Got {weights}.")
         if not np.isclose(values.sum(), 1.0):
             raise ValueError(f"weights must sum to one. Got {weights}.")
@@ -106,6 +127,8 @@ class MERR(OFRBase):
         if self.weights[1] == 0:
             return self.error_reduction_ratio(psi, y, process_term_number)
 
+        if self._mixed_data is None:
+            raise ValueError("Use fit with dynamic and static data for MERR selection.")
         psi_m, y_m = self._mixed_data
         err, piv, _ = self.error_reduction_ratio(psi_m, y_m, process_term_number)
         return err, piv, psi[:, piv]
@@ -121,61 +144,48 @@ class MERR(OFRBase):
     ):
         """Fit MERR using dynamic and static data.
 
-        All four signals must have the same number of samples. Static sample
-        order matters because the signals are combined elementwise.
+        Static sample order matters because the signals are combined elementwise.
 
-        Set include_initial_samples=True to retain the zero-padded initial
-        rows in the final parameter estimation. Selection and information
-        criteria still exclude the first max_lag samples.
+        Parameters
+        ----------
+        X, y : ndarray of shape (n_samples,) or (n_samples, 1)
+            Dynamic input and output. Pass both as column vectors to ``predict``.
+        X_static, y_static : ndarray of shape (n_samples,) or (n_samples, 1)
+            Input and output on the static curve.
+        include_initial_samples : bool, default=False
+            Include zero-padded initial rows in the final parameter estimation.
+            Selection and information criteria always exclude these rows.
+
+        Returns
+        -------
+        self : MERR
+            Fitted model.
         """
-        _require_numpy_namespace(
-            get_namespace(X, y),
-            feature="MERR",
-            dependency="NumPy operations for signal combination and orthogonalization",
-        )
-        if y is None:
-            raise ValueError("y cannot be None")
-        if X_static is None or y_static is None:
-            raise ValueError(
-                "MERR requires X_static and y_static, the static curve data."
-            )
-        if X is None or num_features(X) != 1:
-            raise ValueError("MERR supports a single input (SISO) only.")
         if not isinstance(self.basis_function, Polynomial):
             raise ValueError("MERR supports only the Polynomial basis function.")
-        X_static = np.asarray(X_static, dtype=np.float64).reshape(-1, 1)
-        y_static = np.asarray(y_static, dtype=np.float64).reshape(-1, 1)
+
+        X = _signal_column(X, "X")
+        y = _signal_column(y, "y")
+        X_static = _signal_column(X_static, "X_static")
+        y_static = _signal_column(y_static, "y_static")
         if not len(X) == len(y) == len(X_static) == len(y_static):
-            raise ValueError(
-                "Dynamic and static data must have the same number of samples."
-            )
+            raise ValueError("All signals must have the same number of samples.")
+        max_lag = self._get_max_lag()
+        if len(y) <= max_lag:
+            raise ValueError("The number of samples must exceed max_lag.")
 
         wd, ws = self.weights
-        self._mixed_data = None
         if ws != 0:
             X_m, y_m = wd * X + ws * X_static, wd * y + ws * y_static
-            lagged = build_lagged_matrix(X_m, y_m, self.xlag, self.ylag, self.model_type)
+            lagged = build_lagged_matrix(
+                X_m, y_m, self.xlag, self.ylag, self.model_type
+            )
             psi_m = self.basis_function.fit(
-                lagged, self._get_max_lag(), self.ylag, self.xlag, self.model_type
+                lagged, max_lag, self.ylag, self.xlag, self.model_type
             )
             self._mixed_data = (psi_m, y_m)
 
-        super().fit(X=X, y=y)
-        if include_initial_samples:
-            lagged = build_lagged_matrix(X, y, self.xlag, self.ylag, self.model_type)
-            psi = self.basis_function.fit(
-                lagged, 0, self.ylag, self.xlag, self.model_type
-            )[:, self.pivv]
-            self.theta = self.estimator.optimize(psi, y)
-            if self.estimator.unbiased:
-                self.theta = self.estimator.unbiased_estimator(
-                    psi,
-                    y,
-                    self.theta,
-                    self.elag,
-                    0,
-                    self.estimator,
-                    self.basis_function,
-                    self.estimator.uiter,
-                )
-        return self
+        try:
+            return self._fit(X, y, include_initial_samples=include_initial_samples)
+        finally:
+            self._mixed_data = None

@@ -35,6 +35,21 @@ def _ensure_2d_array(data, xp):
     return array
 
 
+def _real_matrix(data, name: str) -> np.ndarray:
+    """Convert real observations to a float matrix without dropping imaginary parts."""
+    if data is None:
+        raise ValueError(f"{name} is required.")
+    array = np.asarray(data)
+    if np.iscomplexobj(array) or (
+        array.dtype.kind == "O" and any(np.iscomplexobj(value) for value in array.flat)
+    ):
+        raise ValueError(f"{name} must contain real values.")
+    matrix = _ensure_2d_array(array, np)
+    if not np.isfinite(matrix).all():
+        raise ValueError(f"{name} must contain finite values.")
+    return matrix
+
+
 def _normalize_lag_input(lag_value):
     """Return lag values as a numpy array while preserving user order."""
     if isinstance(lag_value, (list, tuple, np.ndarray)):

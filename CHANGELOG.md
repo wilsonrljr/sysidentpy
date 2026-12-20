@@ -9,7 +9,7 @@
 ### CHANGES
 
 - **Model Structure Selection:**
-    - Added `MERR` for multiobjective NARMAX structure selection. It combines dynamic and static signals before polynomial expansion and estimates parameters from the original dynamic data. With `weights=(1, 0)` and the default estimation settings, it is equivalent to `FROLS`.
+    - Added `MERR` for multiobjective NARMAX structure selection. It combines dynamic and static signals before polynomial expansion and estimates parameters from the dynamic data. With `weights=(1, 0)` and `include_initial_samples=False`, it matches `FROLS` when both use the same estimator and model settings.
 
 ## v0.9.1
 
