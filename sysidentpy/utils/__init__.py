@@ -22,7 +22,13 @@ from sysidentpy.utils.information_matrix import (
     count_model_regressors,
     build_lagged_matrix,
 )
-from sysidentpy.utils.plotting import plot_results, plot_residues_correlation
+from sysidentpy.utils.plotting import (
+    plot_equilibria,
+    plot_hysteresis,
+    plot_poles,
+    plot_results,
+    plot_residues_correlation,
+)
 from sysidentpy.utils.save_load import save_model, load_model
 from sysidentpy.utils.simulation import (
     get_index_from_regressor_code,
@@ -44,6 +50,9 @@ __ALL__ = [
     "get_max_lag_from_model_code",
     "get_max_xlag",
     "get_max_ylag",
+    "plot_equilibria",
+    "plot_hysteresis",
+    "plot_poles",
     "plot_results",
     "plot_residues_correlation",
     "save_model",
