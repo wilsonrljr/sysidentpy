@@ -185,6 +185,7 @@ plugins:
             Electromechanical System Identification - MetaMSS: Identificação de Sistema Eletromecânico - MetaMSS
             Electromechanical System Identification - Entropic Regression: Identificação de Sistema Eletromecânico - Entropic Regression
             Multiobjective Parameter Estimation - Overview: Estimação de Parâmetros Multiobjetivo - Visão Geral
+            Multiobjective Error Reduction Ratio - Overview: Taxa de Redução de Erro Multiobjetivo - Visão Geral
             Industrial and Corporate: Industriais e Corporativos
             M4 Benchmark: M4 Benchmark
             Air Passenger Benchmark: Air Passenger Benchmark
@@ -331,6 +332,7 @@ nav:
               - Electromechanical System Identification - MetaMSS: user-guide/tutorials/electromechanical-system-identification-metamss.md
               - Electromechanical System Identification - Entropic Regression: user-guide/tutorials/electromechanical-system-identification-entropic-regression.md
               - Multiobjective Parameter Estimation - Overview: user-guide/tutorials/multiobjective-parameter-estimation-overview.md
+              - Multiobjective Error Reduction Ratio - Overview: user-guide/tutorials/multiobjective-error-reduction-ratio-overview.md
           - Industrial and Corporate:
               - M4 Benchmark: user-guide/tutorials/m4-benchmark.md
               - Air Passenger Benchmark: user-guide/tutorials/air-passenger-benchmark.md
@@ -357,6 +359,7 @@ nav:
           - MetaMSS: user-guide/API/metamss.md
           - AOLS: user-guide/API/aols.md
           - UOFR: user-guide/API/uofr.md
+          - MERR: user-guide/API/merr.md
           - Entropic Regression: user-guide/API/entropic-regression.md
           - RMSS: user-guide/API/rmss.md
           - Orthogonal Floating Search: user-guide/API/orthogonal-floating-search.md

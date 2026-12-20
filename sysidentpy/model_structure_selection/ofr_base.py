@@ -681,19 +681,33 @@ class OFRBase(BaseMSS, metaclass=ABCMeta):
             vector position + 1).
 
         """
+        return self._fit(X, y)
+
+    def _fit(
+        self,
+        X: Optional[np.ndarray],
+        y: np.ndarray,
+        *,
+        include_initial_samples: bool = False,
+    ):
+        """Select terms on complete lag windows and fit the selected model."""
         if y is None:
             raise ValueError("y cannot be None")
 
         self.max_lag = self._get_max_lag()
         lagged_data = build_lagged_matrix(X, y, self.xlag, self.ylag, self.model_type)
 
-        reg_matrix = self.basis_function.fit(
+        start = 0 if include_initial_samples else self.max_lag
+        regressors = self.basis_function.fit(
             lagged_data,
-            self.max_lag,
+            start,
             self.ylag,
             self.xlag,
             self.model_type,
             predefined_regressors=None,
+        )
+        reg_matrix = (
+            regressors[self.max_lag :] if include_initial_samples else regressors
         )
 
         if X is not None:
@@ -732,6 +746,10 @@ class OFRBase(BaseMSS, metaclass=ABCMeta):
         tmp_piv = self.pivv[0:model_length]
         self.final_model = self.regressor_code[tmp_piv, :].copy()
 
+        if include_initial_samples:
+            psi = regressors[:, tmp_piv]
+            estimation_target = y
+
         self.theta = self.estimator.optimize(psi, estimation_target)
         if self.estimator.unbiased is True:
             self.theta = self.estimator.unbiased_estimator(
@@ -739,7 +757,7 @@ class OFRBase(BaseMSS, metaclass=ABCMeta):
                 estimation_target,
                 self.theta,
                 self.elag,
-                self.max_lag,
+                start,
                 self.estimator,
                 self.basis_function,
                 self.estimator.uiter,

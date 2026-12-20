@@ -85,6 +85,20 @@ def test_build_linear_mapping():
     assert qit.dtype == int
 
 
+def test_degree_one_static_mapping_preserves_linear_terms():
+    model = np.array([[0], [1001], [1002], [2001]])
+    estimator = AILS(final_model=model)
+    u_static = np.array([[-2.0], [0.0], [3.0]])
+    y_static = np.array([[-4.0], [2.0], [-1.0]])
+
+    mapping, exponents = estimator.build_linear_mapping()
+    assert_array_equal(exponents, [[0, 0], [1, 0], [0, 1]])
+    assert_array_equal(mapping, [[1, 0, 0, 0], [0, 1, 1, 0], [0, 0, 0, 1]])
+
+    qr, _, _ = estimator.build_static_function_information(u_static, y_static)
+    assert_array_equal(qr, [[1, -4, -4, -2], [1, 2, 2, 0], [1, -1, -1, 3]])
+
+
 def test_build_static_function_information():
     mo_estimator = AILS(final_model=final_model)
     QR, static_covariance, static_response = (

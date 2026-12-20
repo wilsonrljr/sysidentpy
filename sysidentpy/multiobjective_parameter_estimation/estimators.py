@@ -10,7 +10,7 @@ from sysidentpy.basis_function import Polynomial
 from sysidentpy.narmax_base import RegressorDictionary
 from sysidentpy.utils.check_arrays import check_length
 from sysidentpy.utils.information_matrix import (
-    _ensure_2d_array,
+    _real_matrix,
     build_input_output_matrix,
 )
 from sysidentpy.utils.lags import get_lag_from_regressor_code
@@ -66,21 +66,6 @@ def get_term_clustering(qit: np.ndarray) -> np.ndarray:
         counts_matrix[:, k - 1] = np.sum(qit == k, axis=1)
 
     return counts_matrix
-
-
-def _real_matrix(data, name: str) -> np.ndarray:
-    """Convert real observations to a float matrix without dropping imaginary parts."""
-    if data is None:
-        raise ValueError(f"{name} is required.")
-    array = np.asarray(data)
-    if np.iscomplexobj(array) or (
-        array.dtype.kind == "O" and any(np.iscomplexobj(value) for value in array.flat)
-    ):
-        raise ValueError(f"{name} must contain real values.")
-    matrix = _ensure_2d_array(array, np)
-    if not np.isfinite(matrix).all():
-        raise ValueError(f"{name} must contain finite values.")
-    return matrix
 
 
 def _validate_weights(weights, n_objectives):
