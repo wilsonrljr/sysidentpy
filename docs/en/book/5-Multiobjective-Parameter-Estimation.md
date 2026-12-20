@@ -107,8 +107,10 @@ import matplotlib.pyplot as plt
 import pandas as pd
 from sysidentpy.model_structure_selection import FROLS
 from sysidentpy.multiobjective_parameter_estimation import AILS
+from sysidentpy.model_analysis import find_equilibria, linearize
 from sysidentpy.basis_function import Polynomial
-from sysidentpy.utils.display_results import results
+from sysidentpy.parameter_estimation import LeastSquares
+from sysidentpy.utils import get_index_from_regressor_code, results_general
 from sysidentpy.utils.plotting import plot_results
 from sysidentpy.metrics import root_relative_squared_error
 from sysidentpy.utils.narmax_tools import set_weights
@@ -117,8 +119,12 @@ from sysidentpy.utils.narmax_tools import set_weights
 ### Dynamic Behavior
 
 ```python
-df_train = pd.read_csv(r"datasets/buck_id.csv")
-df_valid = pd.read_csv(r"datasets/buck_valid.csv")
+df_train = pd.read_csv(
+    r"https://raw.githubusercontent.com/wilsonrljr/sysidentpy-data/refs/heads/main/datasets/buck/buck_id.csv"
+)
+df_valid = pd.read_csv(
+    r"https://raw.githubusercontent.com/wilsonrljr/sysidentpy-data/refs/heads/main/datasets/buck/buck_valid.csv"
+)
 
 # Plotting the measured output (identification and validation data)
 plt.figure(1)
@@ -220,15 +226,15 @@ x_valid = df_valid.input.values.reshape(-1, 1)
 y_valid = df_valid.y.values.reshape(-1, 1)
 
 basis_function = Polynomial(degree=2)
+estimator = LeastSquares()
 model = FROLS(
-    order_selection=True,
-    n_info_values=8,
-    extended_least_squares=False,
-    ylag=2,
-    xlag=2,
-    info_criteria="aic",
-    estimator="least_squares",
-    basis_function=basis_function,
+    order_selection=True,
+    n_info_values=8,
+    ylag=2,
+    xlag=2,
+    info_criteria="aic",
+    estimator=estimator,
+    basis_function=basis_function,
 )
 
 model.fit(X=x_train, y=y_train)
@@ -249,119 +255,95 @@ $$
 ### Multiobjective parameter estimation considering 3 different objectives: the prediction error, the static function and the static gain
 
 ```python
-# you can use any set of model structure you want in your use case, but in this notebook we will use the one obtained above the compare with other work
 mo_estimator = AILS(final_model=model.final_model)
-# setting the log-spaced weights of each objective function
 w = set_weights(static_function=True, static_gain=True)
-# you can also use something like
-# w = np.array(
-#     [
-#         [0.98, 0.7, 0.5, 0.35, 0.25, 0.01, 0.15, 0.01],
-#         [0.01, 0.1, 0.3, 0.15, 0.25, 0.98, 0.35, 0.01],
-#         [0.01, 0.2, 0.2, 0.50, 0.50, 0.01, 0.50, 0.98],
-#     ]
-# )
-
-# to set the weights. Each row correspond to each objective
 ```
 
-AILS has an `estimate` method that returns the cost functions (J), the Euclidean norm of the cost functions (E), the estimated parameters referring to each weight (theta), the regressor matrix of the gain and static_function affine information HR and QR, respectively.
+Each column of `w` defines one candidate. The weights are ordered by dynamic error, static function and static gain. The rows of `J` report dynamic error, static gain and static function. The labels below follow these two orders.
 
 ```python
 J, E, theta, HR, QR, position = mo_estimator.estimate(
-    X=x_train, y=y_train, gain=gain, y_static=Yo, X_static=Uo, weighing_matrix=w
+    X=x_train, y=y_train, gain=gain, y_static=Yo, X_static=Uo, weighing_matrix=w
 )
 result = {
-    "w1": w[0, :],
-    "w2": w[2, :],
-    "w3": w[1, :],
-    "J_ls": J[0, :],
-    "J_sg": J[1, :],
-    "J_sf": J[2, :],
-    "||J||:": E,
+    "w_ls": w[0],
+    "w_sf": w[1],
+    "w_sg": w[2],
+    "J_ls": J[0],
+    "J_sg": J[1],
+    "J_sf": J[2],
+    "norm": E,
 }
 pd.DataFrame(result)
 ```
 
-| w1       | w2       | w3       | J_ls     | J_sg         | J_sf     | $\lVert J \rVert$ |
-| -------- | -------- | -------- | -------- | ------------ | -------- | ----------------- |
-| 0.006842 | 0.003078 | 0.990080 | 0.999970 | 1.095020e-05 | 0.000013 | 0.245244          |
-| 0.007573 | 0.002347 | 0.990080 | 0.999938 | 2.294665e-05 | 0.000016 | 0.245236          |
-| 0.008382 | 0.001538 | 0.990080 | 0.999885 | 6.504913e-05 | 0.000018 | 0.245223          |
-| 0.009277 | 0.000642 | 0.990080 | 0.999717 | 4.505541e-04 | 0.000021 | 0.245182          |
-| 0.006842 | 0.098663 | 0.894495 | 1.000000 | 7.393246e-08 | 0.000015 | 0.245251          |
-| ...      | ...      | ...      | ...      | ...          | ...      | ...               |
-| 0.659632 | 0.333527 | 0.006842 | 0.995896 | 3.965699e-04 | 1.000000 | 0.244489          |
-| 0.730119 | 0.263039 | 0.006842 | 0.995632 | 5.602981e-04 | 0.972842 | 0.244412          |
-| 0.808139 | 0.185020 | 0.006842 | 0.995364 | 8.321071e-04 | 0.868299 | 0.244300          |
-| 0.894495 | 0.098663 | 0.006842 | 0.995100 | 1.364999e-03 | 0.660486 | 0.244160          |
-| 0.990080 | 0.003078 | 0.006842 | 0.992584 | 9.825987e-02 | 0.305492 | 0.261455          |
+| w_ls | w_sf | w_sg | J_ls | J_sg | J_sf | norm |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.00684153 | 0.99008 | 0.00307842 | 1 | 0.000221025 | 0.000192282 | 1 |
+| 0.00757261 | 0.99008 | 0.00234734 | 0.999994 | 0.000260167 | 0.000226834 | 0.999994 |
+| 0.00838181 | 0.99008 | 0.00153814 | 0.999989 | 0.000305203 | 0.000266756 | 0.999989 |
+| 0.00927748 | 0.99008 | 0.000642475 | 0.999983 | 0.000356737 | 0.000312655 | 0.999983 |
+| 0.00684153 | 0.894495 | 0.098663 | 1 | 0.000150505 | 0.00019351 | 1 |
+| ... | ... | ... | ... | ... | ... | ... |
+| 0.659632 | 0.00684153 | 0.333527 | 0.999591 | 0.148367 | 0.22722 | 0.999591 |
+| 0.730119 | 0.00684153 | 0.263039 | 0.999556 | 0.210169 | 0.320997 | 0.999556 |
+| 0.808139 | 0.00684153 | 0.18502 | 0.999518 | 0.30648 | 0.46709 | 0.999519 |
+| 0.894495 | 0.00684153 | 0.098663 | 0.999483 | 0.464688 | 0.703347 | 0.999483 |
+| 0.99008 | 0.00684153 | 0.00307842 | 0.999461 | 0.886286 | 0.996664 | 0.999462 |
 
-Now we can set theta related to any weight results
+Start with the last weight combination. AILS returns coefficients in regressor-space order. Align the model codes and indices before predicting or displaying the terms. The original ERR values belong to the FROLS selection order.
 
 ```python
-model.theta = theta[-1, :].reshape(
-    -1, 1
-)  # setting the theta estimated for the last combination of the weights
-
-# the model structure is exactly the same, but the order of the regressors is changed in estimate method. Thats why you have to change the model.final_model
-
+model.theta = theta[-1].reshape(-1, 1)
 model.final_model = mo_estimator.final_model
+model.pivv = get_index_from_regressor_code(model.regressor_code, model.final_model)
 yhat = model.predict(X=x_valid, y=y_valid)
 rrse = root_relative_squared_error(y_valid, yhat)
-r = pd.DataFrame(
-    results(
-        model.final_model,
-        model.theta,
-        model.err,
-        model.n_terms,
-        err_precision=3,
-        dtype="sci",
-    ),
-    columns=["Regressors", "Parameters", "ERR"],
-)
+r = pd.DataFrame(results_general(model, input_names=["u"]))
 r
 ```
 
-| Regressors    | Parameters  | ERR       |
-| ------------- | ----------- | --------- |
-| 1             | 2.2930E+00  | 9.999E-01 |
-| y(k-1)        | 2.3307E-01  | 2.042E-05 |
-| y(k-2)        | 6.3209E-01  | 1.108E-06 |
-| x1(k-1)       | -5.9333E-01 | 4.688E-06 |
-| y(k-1)^2      | 2.7673E-01  | 3.922E-07 |
-| y(k-2)y(k-1)  | -5.3228E-01 | 8.389E-07 |
-| x1(k-1)y(k-1) | 1.6667E-02  | 5.690E-07 |
-| y(k-2)^2      | 2.5766E-01  | 3.827E-06 |
+| name | coef |
+| --- | --- |
+| 1 | 8.88934 |
+| y(k-1) | -0.351993 |
+| y(k-2) | 0.526703 |
+| u(k-1) | -2.23394 |
+| y(k-1)^2 | 0.282325 |
+| y(k-1)y(k-2) | -0.521134 |
+| y(k-1)u(k-1) | 0.137639 |
+| y(k-2)^2 | 0.255931 |
 
-#### The dynamic results for that chosen theta is
+#### Dynamic response for the selected parameters
 
 ```python
 plot_results(y=y_valid, yhat=yhat, n=1000)
 ```
 
-![](https://github.com/wilsonrljr/sysidentpy-data/blob/4085901293ba5ed5674bb2911ef4d1fa20f3438d/book/assets/buck_dynamic_results.png?raw=true)
+![](https://github.com/wilsonrljr/sysidentpy-data/blob/6e7178e93806d195f9eb82e6e3afb2ff422b9900/book/assets/buck_dynamic_results.png?raw=true)
 
-#### The static gain result is
+#### Affine gain constraint
+
+At each reference point, `QR @ model.theta` evaluates the model at the supplied output. Likewise, `HR @ model.theta` uses the supplied gain. Comparing these values with the references measures how closely the fit satisfies the two constraints. Computing the equilibrium curve and its slope requires solving the fixed-point equation.
 
 ```python
 plt.figure(4)
 plt.title("Gain")
 plt.plot(
-    Uo,
-    gain,
-    linewidth=1.5,
-    linestyle="-",
-    marker="o",
-    label="Buck converter static gain",
+    Uo,
+    gain,
+    linewidth=1.5,
+    linestyle="-",
+    marker="o",
+    label="Buck converter static gain",
 )
 plt.plot(
-    Uo,
-    HR.dot(model.theta),
-    linestyle="-",
-    marker="^",
-    linewidth=1.5,
-    label="NARX model gain",
+    Uo,
+    HR @ model.theta,
+    linestyle="-",
+    marker="^",
+    linewidth=1.5,
+    label="Affine gain constraint",
 )
 plt.xlabel("$\\bar{u}$")
 plt.ylabel("$\\bar{g}$")
@@ -370,121 +352,100 @@ plt.legend()
 plt.show()
 ```
 
-![](https://github.com/wilsonrljr/sysidentpy-data/blob/4085901293ba5ed5674bb2911ef4d1fa20f3438d/book/assets/buck_static_gain_results.png?raw=true)
+![](https://github.com/wilsonrljr/sysidentpy-data/blob/6e7178e93806d195f9eb82e6e3afb2ff422b9900/book/assets/buck_static_gain_results.png?raw=true)
 
-#### The static function result is
+#### Affine static constraint
 
 ```python
 plt.figure(5)
 plt.title("Static Curve")
 plt.plot(Uo, Yo, linewidth=1.5, label="Static curve", linestyle="-", marker="o")
 plt.plot(
-    Uo,
-    QR.dot(model.theta),
-    linewidth=1.5,
-    label="NARX ​​static representation",
-    linestyle="-",
-    marker="^",
+    Uo,
+    QR @ model.theta,
+    linewidth=1.5,
+    label="Affine static constraint",
+    linestyle="-",
+    marker="^",
 )
 plt.xlabel("$\\bar{u}$")
-plt.xlabel("$\\bar{y}$")
+plt.ylabel("$\\bar{y}$")
 plt.legend()
 plt.show()
 ```
 
-![](https://github.com/wilsonrljr/sysidentpy-data/blob/4085901293ba5ed5674bb2911ef4d1fa20f3438d/book/assets/buck_static_function_results.png?raw=true)
+![](https://github.com/wilsonrljr/sysidentpy-data/blob/6e7178e93806d195f9eb82e6e3afb2ff422b9900/book/assets/buck_static_function_results.png?raw=true)
 
-### Getting the best weight combination based on the norm of the cost function
+#### Selecting the minimum-norm candidate
 
-The variable `position` returned in `estimate` method give the position of the best weight combination. The model structure is exactly the same, but the order of the regressors is changed in estimate method. That's why you have to change the model.final_model. The dynamic, static gain, and the static function  results for that chosen theta is shown below.
+For these data, `position` is 2144. AILS evaluates the Euclidean norm of the costs before normalizing each row of `J`. The index refers to a row of `theta` and a column of `w`.
 
 ```python
-model.theta = theta[position, :].reshape(
-    -1, 1
-)  # setting the theta estimated for the best combination of the weights
-
-# changing the model.final_model
-
+model.theta = theta[position].reshape(-1, 1)
 model.final_model = mo_estimator.final_model
+model.pivv = get_index_from_regressor_code(model.regressor_code, model.final_model)
 yhat = model.predict(X=x_valid, y=y_valid)
 rrse = root_relative_squared_error(y_valid, yhat)
-r = pd.DataFrame(
-    results(
-        model.final_model,
-        model.theta,
-        model.err,
-        model.n_terms,
-        err_precision=3,
-        dtype="sci",
-    ),
-    columns=["Regressors", "Parameters", "ERR"],
-)
+r = pd.DataFrame(results_general(model, input_names=["u"]))
 print(r)
 
-# dynamic results
 plot_results(y=y_valid, yhat=yhat, n=1000)
-
-# static gain
 plt.figure(4)
 plt.title("Gain")
 plt.plot(
-    Uo,
-    gain,
-    linewidth=1.5,
-    linestyle="-",
-    marker="o",
-    label="Buck converter static gain",
+    Uo,
+    gain,
+    linewidth=1.5,
+    linestyle="-",
+    marker="o",
+    label="Buck converter static gain",
 )
 plt.plot(
-    Uo,
-    HR.dot(model.theta),
-    linestyle="-",
-    marker="^",
-    linewidth=1.5,
-    label="NARX model gain",
+    Uo,
+    HR @ model.theta,
+    linestyle="-",
+    marker="^",
+    linewidth=1.5,
+    label="Affine gain constraint",
 )
 plt.xlabel("$\\bar{u}$")
 plt.ylabel("$\\bar{g}$")
 plt.ylim(-16, 0)
 plt.legend()
 plt.show()
-
-# static function
 plt.figure(5)
 plt.title("Static Curve")
 plt.plot(Uo, Yo, linewidth=1.5, label="Static curve", linestyle="-", marker="o")
 plt.plot(
-    Uo,
-    QR.dot(model.theta),
-    linewidth=1.5,
-    label="NARX ​​static representation",
-    linestyle="-",
-    marker="^",
+    Uo,
+    QR @ model.theta,
+    linewidth=1.5,
+    label="Affine static constraint",
+    linestyle="-",
+    marker="^",
 )
-
 plt.xlabel("$\\bar{u}$")
-plt.xlabel("$\\bar{y}$")
+plt.ylabel("$\\bar{y}$")
 plt.legend()
 plt.show()
 ```
 
-| Regressors    | Parameters  | ERR       |
-| ------------- | ----------- | --------- |
-| 1             | 1.5405E+00  | 9.999E-01 |
-| y(k-1)        | 2.9687E-01  | 2.042E-05 |
-| y(k-2)        | 6.4693E-01  | 1.108E-06 |
-| x1(k-1)       | -4.1302E-01 | 4.688E-06 |
-| y(k-1)^2      | 2.7671E-01  | 3.922E-07 |
-| y(k-2)y(k-1)  | -5.3474E-01 | 8.389E-07 |
-| x1(k-1)y(k-1) | 4.0624E-03  | 5.690E-07 |
-| y(k-2)^2      | 2.5832E-01  | 3.827E-06 |
+| name | coef |
+| --- | --- |
+| 1 | 8.89445 |
+| y(k-1) | -0.3525 |
+| y(k-2) | 0.526795 |
+| u(k-1) | -2.23595 |
+| y(k-1)^2 | 0.282324 |
+| y(k-1)y(k-2) | -0.521122 |
+| y(k-1)u(k-1) | 0.137792 |
+| y(k-2)^2 | 0.255922 |
 
+![](https://github.com/wilsonrljr/sysidentpy-data/blob/6e7178e93806d195f9eb82e6e3afb2ff422b9900/book/assets/buck_result_mo_1.png?raw=true)
 
-![](https://github.com/wilsonrljr/sysidentpy-data/blob/4085901293ba5ed5674bb2911ef4d1fa20f3438d/book/assets/buck_result_mo_1.png?raw=true)
+![](https://github.com/wilsonrljr/sysidentpy-data/blob/6e7178e93806d195f9eb82e6e3afb2ff422b9900/book/assets/buck_mo_static_gain_1.png?raw=true)
 
-![](https://github.com/wilsonrljr/sysidentpy-data/blob/4085901293ba5ed5674bb2911ef4d1fa20f3438d/book/assets/buck_mo_static_gain_1.png?raw=true)
-
-![](https://github.com/wilsonrljr/sysidentpy-data/blob/4085901293ba5ed5674bb2911ef4d1fa20f3438d/book/assets/buck_static_curve_mo_1.png?raw=true)
+![](https://github.com/wilsonrljr/sysidentpy-data/blob/6e7178e93806d195f9eb82e6e3afb2ff422b9900/book/assets/buck_static_curve_mo_1.png?raw=true)
 
 You can also plot the pareto-set solutions
 
@@ -499,7 +460,7 @@ ax.set_zlabel("$J_{sf}$", fontsize=10)
 plt.show()
 ```
 
-![](https://github.com/wilsonrljr/sysidentpy-data/blob/4085901293ba5ed5674bb2911ef4d1fa20f3438d/book/assets/pareto_set_solutions_1.png?raw=true)
+![](https://github.com/wilsonrljr/sysidentpy-data/blob/6e7178e93806d195f9eb82e6e3afb2ff422b9900/book/assets/pareto_set_solutions_1.png?raw=true)
 
 ### Detailing AILS
 
@@ -509,10 +470,10 @@ $$
 y(k) = \theta_1 y(k-1) + \theta_2 y(k-2) + \theta_3 u(k-1) y(k-1) + \theta_4 + \theta_5 y(k-1)^2 + \theta_6 u(k-1) + \theta_7 y(k-2)y(k-1) + \theta_8 y(k-2)^2
 $$
 
-The, the goal when using the static function and static gain information in the multiobjective scenario is to estimate the vector $\hat{\theta}$ based on:
+With both static objectives enabled, the parameter vector satisfies the following normal equations.
 
 $$
-\theta = [w_1\Psi^T\Psi + w_2(HR)^T(HR) + w_3(QR)(QR)^T]^{-1} [w_1\Psi^T y + w_2(HR)^T\overline{g}+w_3(QR)^T\overline{y}]
+[w_{LS}\Psi^T\Psi + w_{SF}(QR)^T(QR) + w_{SG}(HR)^T(HR)]\hat\theta = w_{LS}\Psi^T y + w_{SF}(QR)^T\overline{y} + w_{SG}(HR)^T\overline{g}
 $$
 
 The $\Psi$ matrix is built using the usual mono-objective dynamic modeling approach in SysIdentPy. However, it is still necessary to find the Q, H and R matrices. AILS have the methods to compute all of those matrices. Basically, to do that, $q_i^T$ is first estimated:
@@ -520,7 +481,7 @@ The $\Psi$ matrix is built using the usual mono-objective dynamic modeling appro
 $$
 q_i^T =
 \begin{bmatrix}
-1 & \overline{y_i} & \overline{u_1} & \overline{y_i}^2 & \cdots & \overline{y_i}^l & F_{yu} & \overline{u_i}^2 & \cdots & \overline{u_i}^l
+1 & \overline{y_i} & \overline{u_i} & \overline{y_i}^2 & \cdots & \overline{y_i}^l & F_{yu} & \overline{u_i}^2 & \cdots & \overline{u_i}^l
 \end{bmatrix}
 $$
 
@@ -562,29 +523,24 @@ Finally, the result can be easily obtained using the ‘regressor_space’ metho
 from sysidentpy.narmax_base import RegressorDictionary
 
 object_qit = RegressorDictionary(xlag=1, ylag=1)
-R_example = object_qit.regressor_space(n_inputs=1) // 1000
-print(f"R = {R_example}")
+codes = object_qit.regressor_space(n_inputs=1) // 1000
+print(codes)
 ```
 
-$$
-R = \begin{bmatrix} 0 & 0 \\ 1 & 0 \\ 2 & 0 \\ 1 & 1 \\ 2 & 1 \\ 2 & 2 \end{bmatrix}
-$$
+    [[0 0]
+     [1 0]
+     [2 0]
+     [1 1]
+     [2 1]
+     [2 2]]
 
-such that:
-
-$$
-\overline{y_i} = q_i^T R\theta
-$$
-
-and:
+Each row lists the factors of a possible monomial. For the fitted structure, `build_linear_mapping` returns the mapping $R$ and the exponents of the monomials present in the model. At a reference point $(\bar y_i,\bar u_i)$ with gain $g_i$, the rows of $Q$ and $H$ are
 
 $$
-\overline{g_i} = H R\theta
+Q_i = q_i^T,\qquad H_i = \frac{\partial q_i^T}{\partial u} + g_i \frac{\partial q_i^T}{\partial y}.
 $$
 
-where $R$ is the linear mapping of the static regressors represented by $q_i^T$. In addition, the $H$ matrix holds affine information regarding $\overline{g_i}$, which is equal to $\overline{g_i} = \frac{d\overline{y}}{d\overline{u}}{\big |}_{(\overline{u_i}\:\overline{y_i})}$.
-
-From now on, we will begin to apply the parameter estimation in a multiobjective manner. This will be done with the NARX polynomial model of the BUCK converter in mind. In this context, $q_i^T$ will be generic and will assume a specific format for the problem at hand. For this task, the $R_qit$ method will be used, whose objective is to return the $q_i^T$ related to the model and the matrix of the linear mapping $R$:
+For the term $yu$, these entries are $\bar y_i\bar u_i$ and $\bar y_i+\bar u_i g_i$, respectively. The static residuals are $\bar y_i-Q_iR\theta$ and $g_i-H_iR\theta$.
 
 ```python
 R, qit = mo_estimator.build_linear_mapping()
@@ -594,68 +550,20 @@ print("qit matrix:")
 print(qit)
 ```
 
-$$
-R = \begin{bmatrix}
-1 & 0 & 0 & 0 & 0 & 0 & 0 & 0 \\
-0 & 1 & 1 & 0 & 0 & 0 & 0 & 0 \\
-0 & 0 & 0 & 1 & 0 & 0 & 0 & 0 \\
-0 & 0 & 0 & 0 & 1 & 1 & 0 & 1 \\
-0 & 0 & 0 & 0 & 0 & 0 & 1 & 0 \\
-\end{bmatrix}
-$$
+    R matrix:
+    [[1 0 0 0 0 0 0 0]
+     [0 1 1 0 0 0 0 0]
+     [0 0 0 1 0 0 0 0]
+     [0 0 0 0 1 1 0 1]
+     [0 0 0 0 0 0 1 0]]
+    qit matrix:
+    [[0 0]
+     [1 0]
+     [0 1]
+     [2 0]
+     [1 1]]
 
-and
-
-$$
-qit = \begin{bmatrix}
-0 & 0 \\
-1 & 0 \\
-0 & 1 \\
-2 & 0 \\
-1 & 1 \\
-\end{bmatrix}
-$$
-
-So
-
-$$
-q_i =
-\begin{bmatrix}
-0 & 0 \\
-1 & 0 \\
-2 & 0 \\
-1 & 1 \\
-2 & 1 \\
-\end{bmatrix}
-=
-\begin{bmatrix}
-1 \\
-\overline{y} \\
-\overline{u} \\
-\overline{y^2} \\
-\overline{u} \cdot \overline{y} \\
-\end{bmatrix}
-$$
-
-You can notice that the method produces outputs consistent with what is expected:
-
-$$
-y(k) = \theta_1 y(k-1) + \theta_2 y(k-2) + \theta_3 u(k-1) y(k-1) + \theta_4 + \theta_5 y(k-1)^2 + \theta_6 u(k-1) + \theta_7 y(k-2)y(k-1) + \theta_8 y(k-2)^2
-$$
-
-and:
-
-$$
-R =
-\begin{bmatrix}
-term/\theta & \theta_1 & \theta_2 & \theta_3 & \theta_4 & \theta_5 & \theta_6 & \theta_7 & \theta_8\\
-1 & 0 & 0 & 0 & 1 & 0 & 0 & 0 & 0\\
-\overline{y} & 1 & 1 & 0 & 0 & 0 & 0 & 0 & 0\\
-\overline{u} & 0 & 0 & 0 & 0 & 0 & 1 & 0 & 0\\
-\overline{y^2} & 0 & 0 & 0 & 0 & 1 & 0 & 1 & 1\\
-\overline{y}\:\overline{u} & 0 & 0 & 1 & 0 & 0 & 0 & 0 & 0\\
-\end{bmatrix}
-$$
+The columns of `R` follow the order of `final_model` after estimation. Each row of `qit` gives the powers of the output and input, respectively.
 
 ### Validation
 
@@ -687,16 +595,16 @@ defining in code:
 
 ```python
 final_model = np.array(
-    [
-        [1001, 0],
-        [1002, 0],
-        [0, 0],
-        [2001, 0],
-        [2001, 2001],
-        [2002, 2001],
-        [2002, 0],
-        [2002, 2002],
-    ]
+    [
+        [1001, 0],
+        [1002, 0],
+        [0, 0],
+        [2001, 0],
+        [2001, 2001],
+        [2002, 2001],
+        [2002, 0],
+        [2002, 2002],
+    ]
 )
 final_model
 ```
@@ -713,95 +621,54 @@ final_model
 
 ```python
 mult2 = AILS(final_model=final_model)
-
-def psi(X, Y):
-    PSI = np.zeros((len(X), 8))
-    for k in range(2, len(Y)):
-        PSI[k, 0] = Y[k - 1]
-        PSI[k, 1] = Y[k - 2]
-        PSI[k, 2] = 1
-        PSI[k, 3] = X[k - 1]
-        PSI[k, 4] = X[k - 1] ** 2
-        PSI[k, 5] = X[k - 2] * X[k - 1]
-        PSI[k, 6] = X[k - 2]
-        PSI[k, 7] = X[k - 2] ** 2
-    return np.delete(PSI, [0, 1], axis=0)
 ```
 
-The value of theta with the lowest mean squared error obtained with the same code implemented in Scilab was:
-
-$$
-W_{LS} = 0.3612343
-$$
-
-and:
-
-$$
-W_{SG} = 0.3548699
-$$
-
-and:
-
-$$
-W_{SF} = 0.3548699
-$$
+Use a single candidate with weights 0.3612343 for dynamic error, 0.2838959 for the static function and 0.3548699 for static gain. With normalization enabled, each nonzero cost and the norm are divided by their own maximum, so all four displayed values are one.
 
 ```python
-PSI = psi(x_train, y_train)
 w = np.array([[0.3612343], [0.2838959], [0.3548699]])
 J, E, theta, HR, QR, position = mult2.estimate(
-    y=y_train, X=x_train, gain=gain, y_static=Yo, X_static=Uo, weighing_matrix=w
+    y=y_train, X=x_train, gain=gain, y_static=Yo, X_static=Uo, weighing_matrix=w
 )
 result = {
-    "w1": w[0, :],
-    "w2": w[2, :],
-    "w3": w[1, :],
-    "J_ls": J[0, :],
-    "J_sg": J[1, :],
-    "J_sf": J[2, :],
-    "||J||:": E,
+    "w_ls": w[0],
+    "w_sf": w[1],
+    "w_sg": w[2],
+    "J_ls": J[0],
+    "J_sg": J[1],
+    "J_sf": J[2],
+    "norm": E,
 }
-
 pd.DataFrame(result)
 ```
 
-| w1       | w2      | w3       | J_ls | J_sg | J_sf | $\lVert J \rVert$ |
-| -------- | ------- | -------- | ---- | ---- | ---- | ----------------- |
-| 0.361234 | 0.35487 | 0.283896 | 1.0  | 1.0  | 1.0  | 1.0               |
-The order of the weights is different because the way we implemented in Python, but the results are very close as expected.
+| w_ls | w_sf | w_sg | J_ls | J_sg | J_sf | norm |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0.361234 | 0.283896 | 0.35487 | 1 | 1 | 1 | 1 |
 
 #### Dynamic results
 
 ```python
-model.theta = theta[position, :].reshape(-1, 1)
+model.theta = theta[position].reshape(-1, 1)
 model.final_model = mult2.final_model
+model.pivv = get_index_from_regressor_code(model.regressor_code, model.final_model)
 yhat = model.predict(X=x_valid, y=y_valid)
-
 rrse = root_relative_squared_error(y_valid, yhat)
-r = pd.DataFrame(
-    results(
-        model.final_model,
-        model.theta,
-        model.err,
-        model.n_terms,
-        err_precision=3,
-        dtype="sci",
-    ),
-    columns=["Regressors", "Parameters", "ERR"],
-)
+r = pd.DataFrame(results_general(model, input_names=["u"]))
 r
 ```
 
-| Regressors     | Parameters  | ERR       |
-| -------------- | ----------- | --------- |
-| 1              | 1.4287E+00  | 9.999E-01 |
-| y(k-1)         | 5.5147E-01  | 2.042E-05 |
-| y(k-2)         | 4.0449E-01  | 1.108E-06 |
-| x1(k-1)        | -1.2605E+01 | 4.688E-06 |
-| x1(k-2)        | 1.2257E+01  | 3.922E-07 |
-| x1(k-1)^2      | 8.3274E+00  | 8.389E-07 |
-| x1(k-2)x1(k-1) | -1.1416E+01 | 5.690E-07 |
-| x1(k-2)^2      | 3.0846E+00  | 3.827E-06 |
+| name | coef |
+| --- | --- |
+| 1 | 1.42868 |
+| y(k-1) | 0.551472 |
+| y(k-2) | 0.40449 |
+| u(k-1) | -12.6055 |
+| u(k-2) | 12.2573 |
+| u(k-1)^2 | 8.3274 |
+| u(k-1)u(k-2) | -11.4157 |
+| u(k-2)^2 | 3.08461 |
+
 
 ```python
 plot_results(y=y_valid, yhat=yhat, n=1000)
@@ -811,34 +678,54 @@ plot_results(y=y_valid, yhat=yhat, n=1000)
 
 #### Static gain
 
+
+For this validation structure, $F(y,u)$ is linear in $y$ and each input in the grid has one equilibrium. At $y^*=F(y^*,u)$, implicit differentiation gives the local gain when $1-F_y\ne0$.
+
+$$
+\frac{dy^*}{du}=\frac{F_u}{1-F_y}
+=\frac{\sum_j b_j}{1-\sum_j a_j}.
+$$
+
+The coefficients $a_j$ and $b_j$ are the derivatives with respect to each output and input lag. At 4 V, the affine constraint evaluates to −8.026 V/V and the equilibrium slope is −8.584 V/V. This point lies outside the dynamic identification range of 2.19–2.52 V. For models with multiple equilibria, select the branch explicitly.
+
 ```python
+def buck_incremental_gain(model, commands):
+    slopes = []
+    for command in commands.ravel():
+        root = find_equilibria(model, input_value=command).values.item()
+        local = linearize(model, equilibrium=root, input_value=command)
+        slopes.append(
+            local.input_coefficients[0].sum() / (1 - local.output_coefficients.sum())
+        )
+    return np.array(slopes)
+
+
 plt.figure(7)
 plt.title("Gain")
 plt.plot(
-    Uo,
-    gain,
-    linewidth=1.5,
-    linestyle="-",
-    marker="o",
-    label="Buck converter static gain",
+    Uo,
+    gain,
+    linewidth=1.5,
+    linestyle="-",
+    marker="o",
+    label="Buck converter static gain",
 )
-
 plt.plot(
-    Uo,
-    HR.dot(model.theta),
-    linestyle="-",
-    marker="^",
-    linewidth=1.5,
-    label="NARX model gain",
+    Uo,
+    HR @ model.theta,
+    linestyle="-",
+    marker="^",
+    linewidth=1.5,
+    label="Affine gain constraint",
 )
 plt.xlabel("$\\bar{u}$")
 plt.ylabel("$\\bar{g}$")
-plt.ylim(-16, 0)
+plt.plot(Uo, buck_incremental_gain(model, Uo), label="Equilibrium slope", linewidth=2)
 plt.legend()
 plt.show()
 ```
 
-![](https://github.com/wilsonrljr/sysidentpy-data/blob/4085901293ba5ed5674bb2911ef4d1fa20f3438d/book/assets/buck_static_gain_mo_2.png?raw=true)
+![](https://github.com/wilsonrljr/sysidentpy-data/blob/6e7178e93806d195f9eb82e6e3afb2ff422b9900/book/assets/buck_static_gain_mo_2.png?raw=true)
 
 #### Static function
 
@@ -847,21 +734,20 @@ plt.figure(8)
 plt.title("Static Curve")
 plt.plot(Uo, Yo, linewidth=1.5, label="Static curve", linestyle="-", marker="o")
 plt.plot(
-    Uo,
-    QR.dot(model.theta),
-    linewidth=1.5,
-    label="NARX ​​static representation",
-    linestyle="-",
-    marker="^",
+    Uo,
+    QR @ model.theta,
+    linewidth=1.5,
+    label="Affine static constraint",
+    linestyle="-",
+    marker="^",
 )
-
 plt.xlabel("$\\bar{u}$")
-plt.xlabel("$\\bar{y}$")
+plt.ylabel("$\\bar{y}$")
 plt.legend()
 plt.show()
 ```
 
-![](https://github.com/wilsonrljr/sysidentpy-data/blob/4085901293ba5ed5674bb2911ef4d1fa20f3438d/book/assets/buck_static_curve_mo_2.png?raw=true)
+![](https://github.com/wilsonrljr/sysidentpy-data/blob/6e7178e93806d195f9eb82e6e3afb2ff422b9900/book/assets/buck_static_curve_mo_2.png?raw=true)
 
 #### Pareto-set solutions
 
@@ -882,14 +768,14 @@ The following table show the results reported in ‘IniciacaoCientifica2007’ a
 
 | Theta      | SysIdentPy   | IniciacaoCientifica2007   |
 |------------|--------------|---------------------------|
-| $\theta_1$ | 0.5514725    | 0.549144                  |
+| $\theta_1$ | 0.55147250    | 0.549144                  |
 | $\theta_2$ | 0.40449005   | 0.408028                  |
 | $\theta_3$ | 1.42867821   | 1.45097                   |
-| $\theta_4$ | -12.60548863 | -12.55788                 |
-| $\theta_5$ | 8.32740057   | 8.1516315                 |
-| $\theta_6$ | -11.41574116 | -11.09728                 |
-| $\theta_7$ | 12.25729955  | 12.215782                 |
-| $\theta_8$ | 3.08461195   | 2.9319577                 |
+| $\theta_4$ | -12.60548864 | -12.55788                 |
+| $\theta_5$ | 8.32740060   | 8.1516315                 |
+| $\theta_6$ | -11.41574122 | -11.09728                 |
+| $\theta_7$ | 12.25729956  | 12.215782                 |
+| $\theta_8$ | 3.08461198   | 2.9319577                 |
 
 where:
 
@@ -900,10 +786,10 @@ $$
 and:
 
 $$
-E_{Python} = 17.474865
+E_{Python} = 17.474866
 $$
 
-Note: as mentioned before, the order of the regressors in the model change, but it is the same structure. The tables shows the respective regressor parameter concerning `SysIdentPy` and `IniciacaoCientifica2007`, but the order $\Theta_1$, $\Theta_2$ and so on are not the same of the ones in `model.final_model`
+The comparison tables use the term order of the validation equation. The fitted coefficients follow `model.final_model`. The reported Python norms use the costs before normalization.
 
 ```python
 R, qit = mult2.build_linear_mapping()
@@ -913,48 +799,18 @@ print("qit matrix:")
 print(qit)
 ```
 
-$$
-R = \begin{bmatrix}
-1 & 0 & 0 & 0 & 0 & 0 & 0 & 0 \\
-0 & 1 & 1 & 0 & 0 & 0 & 0 & 0 \\
-0 & 0 & 0 & 1 & 1 & 0 & 0 & 0 \\
-0 & 0 & 0 & 0 & 0 & 1 & 1 & 1 \\
-\end{bmatrix}
-$$
+    R matrix:
+    [[1 0 0 0 0 0 0 0]
+     [0 1 1 0 0 0 0 0]
+     [0 0 0 1 1 0 0 0]
+     [0 0 0 0 0 1 1 1]]
+    qit matrix:
+    [[0 0]
+     [1 0]
+     [0 1]
+     [0 2]]
 
-and
-
-$$
-qit = \begin{bmatrix}
-0 & 0 \\
-1 & 0 \\
-0 & 1 \\
-0 & 2 \\
-\end{bmatrix}
-$$
-
-model's structure that will be utilized (‘IniciacaoCientifica2007’):
-
-$$
-y(k) = \theta_1 y(k-1) + \theta_2 y(k-2) + \theta_3 + \theta_4 u(k-1) + \theta_5 u(k-1)^2 + \theta_6 u(k-2)u(k-1)+\theta_7 u(k-2) + \theta_8 u(k-2)^2
-$$
-
-$$
-q_i =
-\begin{bmatrix}
-0 & 0 \\
-1 & 0 \\
-2 & 0 \\
-2 & 2 \\
-\end{bmatrix}
-=
-\begin{bmatrix}
-1 \\
-\overline{y} \\
-\overline{u} \\
-\overline{u^2}
-\end{bmatrix}
-$$
+The validation model has four static monomials, $1$, $y$, $u$ and $u^2$.
 
 ### Biobjective optimization
 
@@ -962,7 +818,7 @@ $$
 
 ```python
 bi_objective = AILS(
-    static_function=True, static_gain=False, final_model=final_model, normalize=True
+    static_function=True, static_gain=False, final_model=final_model, normalize=True
 )
 ```
 
@@ -983,59 +839,48 @@ w = np.zeros((2, 2000))
 w[0, :] = np.logspace(-0.01, -6, num=2000, base=2.71)
 w[1, :] = np.ones(2000) - w[0, :]
 J, E, theta, HR, QR, position = bi_objective.estimate(
-    y=y_train, X=x_train, y_static=Yo, X_static=Uo, weighing_matrix=w
+    y=y_train, X=x_train, y_static=Yo, X_static=Uo, weighing_matrix=w
 )
-
-result = {"w1": w[0, :], "w2": w[1, :], "J_ls": J[0, :], "J_sg": J[1, :], "||J||:": E}
-
+result = {"w_ls": w[0], "w_sf": w[1], "J_ls": J[0], "J_sf": J[1], "norm": E}
 pd.DataFrame(result)
 ```
 
-| w1       | w2       | J_ls     | J_sg     | $\lVert J \rVert$ |
-| -------- | -------- | -------- | -------- | ----------------- |
-| 0.990080 | 0.009920 | 0.990863 | 1.000000 | 0.990939          |
-| 0.987127 | 0.012873 | 0.990865 | 0.987032 | 0.990939          |
-| 0.984182 | 0.015818 | 0.990867 | 0.974307 | 0.990939          |
-| 0.981247 | 0.018753 | 0.990870 | 0.961803 | 0.990940          |
-| 0.978320 | 0.021680 | 0.990873 | 0.949509 | 0.990941          |
-| ...      | ...      | ...      | ...      | ...               |
-| 0.002555 | 0.997445 | 0.999993 | 0.000072 | 0.999993          |
-| 0.002547 | 0.997453 | 0.999994 | 0.000072 | 0.999994          |
-| 0.002540 | 0.997460 | 0.999996 | 0.000071 | 0.999996          |
-| 0.002532 | 0.997468 | 0.999998 | 0.000071 | 0.999998          |
-| 0.002525 | 0.997475 | 1.000000 | 0.000070 | 1.000000          |
+| w_ls | w_sf | J_ls | J_sf | norm |
+| --- | --- | --- | --- | --- |
+| 0.99008 | 0.00991996 | 0.990863 | 1 | 0.990939 |
+| 0.987127 | 0.0128733 | 0.990865 | 0.987032 | 0.990939 |
+| 0.984182 | 0.0158178 | 0.990867 | 0.974307 | 0.990939 |
+| 0.981247 | 0.0187535 | 0.99087 | 0.961803 | 0.99094 |
+| 0.97832 | 0.0216804 | 0.990873 | 0.949509 | 0.990941 |
+| ... | ... | ... | ... | ... |
+| 0.0025549 | 0.997445 | 0.999993 | 7.19573e-05 | 0.999993 |
+| 0.00254728 | 0.997453 | 0.999994 | 7.15652e-05 | 0.999994 |
+| 0.00253968 | 0.99746 | 0.999996 | 7.11751e-05 | 0.999996 |
+| 0.0025321 | 0.997468 | 0.999998 | 7.0787e-05 | 0.999998 |
+| 0.00252455 | 0.997475 | 1 | 7.0401e-05 | 1 |
 
 
 ```python
-model.theta = theta[position, :].reshape(-1, 1)
+model.theta = theta[position].reshape(-1, 1)
 model.final_model = bi_objective.final_model
+model.pivv = get_index_from_regressor_code(model.regressor_code, model.final_model)
 yhat = model.predict(X=x_valid, y=y_valid)
 rrse = root_relative_squared_error(y_valid, yhat)
-r = pd.DataFrame(
-    results(
-        model.final_model,
-        model.theta,
-        model.err,
-        model.n_terms,
-        err_precision=3,
-        dtype="sci",
-    ),
-    columns=["Regressors", "Parameters", "ERR"],
-)
-
+r = pd.DataFrame(results_general(model, input_names=["u"]))
 r
 ```
 
-|     | Regressors     | Parameters  | ERR       |
-| --- | -------------- | ----------- | --------- |
-| 0   | 1              | 1.3873E+00  | 9.999E-01 |
-| 1   | y(k-1)         | 5.4941E-01  | 2.042E-05 |
-| 2   | y(k-2)         | 4.0804E-01  | 1.108E-06 |
-| 3   | x1(k-1)        | -1.2515E+01 | 4.688E-06 |
-| 4   | x1(k-2)        | 1.2227E+01  | 3.922E-07 |
-| 5   | x1(k-1)^2      | 8.1171E+00  | 8.389E-07 |
-| 6   | x1(k-2)x1(k-1) | -1.1047E+01 | 5.690E-07 |
-| 7   | x1(k-2)^2      | 2.9043E+00  | 3.827E-06 |
+| name | coef |
+| --- | --- |
+| 1 | 1.38726 |
+| y(k-1) | 0.549409 |
+| y(k-2) | 0.40804 |
+| u(k-1) | -12.5147 |
+| u(k-2) | 12.2269 |
+| u(k-1)^2 | 8.11713 |
+| u(k-1)u(k-2) | -11.0466 |
+| u(k-2)^2 | 2.90426 |
+
 
 ```python
 plot_results(y=y_valid, yhat=yhat, n=1000)
@@ -1048,19 +893,20 @@ plt.figure(10)
 plt.title("Static Curve")
 plt.plot(Uo, Yo, linewidth=1.5, label="Static curve", linestyle="-", marker="o")
 plt.plot(
-    Uo,
-    QR.dot(model.theta),
-    linewidth=1.5,
-    label="NARX ​​static representation",
-    linestyle="-",
-    marker="^",
+    Uo,
+    QR @ model.theta,
+    linewidth=1.5,
+    label="Affine static constraint",
+    linestyle="-",
+    marker="^",
 )
-
 plt.xlabel("$\\bar{u}$")
-plt.xlabel("$\\bar{y}$")
+plt.ylabel("$\\bar{y}$")
 plt.legend()
 plt.show()
 ```
+
+![](https://github.com/wilsonrljr/sysidentpy-data/blob/6e7178e93806d195f9eb82e6e3afb2ff422b9900/book/assets/buck_static_curve_mo_3.png?raw=true)
 
 ```python
 plt.figure(11)
@@ -1080,9 +926,9 @@ where the best estimated $\Theta$ is
 | $\theta_1$  | 0.54940883   | 0.5494135                |
 | $\theta_2$  | 0.40803995   | 0.4080312                |
 | $\theta_3$  | 1.38725684   | 3.3857601                |
-| $\theta_4$  | -12.51466378 | -12.513688               |
-| $\theta_5$  | 8.11712897   | 8.116575                 |
-| $\theta_6$  | -11.04664789 | -11.04592                |
+| $\theta_4$  | -12.51466377 | -12.513688               |
+| $\theta_5$  | 8.11712898   | 8.116575                 |
+| $\theta_6$  | -11.04664791 | -11.04592                |
 | $\theta_7$  | 12.22693907  | 12.227184                |
 | $\theta_8$  | 2.90425844   | 2.9038468                |
 
@@ -1095,7 +941,7 @@ $$
 and:
 
 $$
-E_{Python} = 17.408947
+E_{Python} = 17.408933
 $$
 
 ### Multiobjective parameter estimation
@@ -1104,7 +950,7 @@ $$
 
 ```python
 bi_objective_gain = AILS(
-    static_function=False, static_gain=True, final_model=final_model, normalize=False
+    static_function=False, static_gain=True, final_model=final_model, normalize=False
 )
 ```
 
@@ -1117,7 +963,7 @@ $$
 and:
 
 $$
-W_{SF} = 0.0068874
+W_{SG} = 0.0068874
 $$
 
 ```python
@@ -1125,59 +971,47 @@ w = np.zeros((2, 2000))
 w[0, :] = np.logspace(0, -6, num=2000, base=2.71)
 w[1, :] = np.ones(2000) - w[0, :]
 J, E, theta, HR, QR, position = bi_objective_gain.estimate(
-    X=x_train, y=y_train, gain=gain, y_static=Yo, X_static=Uo, weighing_matrix=w
+    X=x_train, y=y_train, gain=gain, y_static=Yo, X_static=Uo, weighing_matrix=w
 )
-
-result = {"w1": w[0, :], "w2": w[1, :], "J_ls": J[0, :], "J_sg": J[1, :], "||J||:": E}
-
+result = {"w_ls": w[0], "w_sg": w[1], "J_ls": J[0], "J_sg": J[1], "norm": E}
 pd.DataFrame(result)
 ```
 
-| w1       | w2       | J_ls      | J_sg         | $\lVert J \rVert$ |
-| -------- | -------- | --------- | ------------ | ----------------- |
-| 1.000000 | 0.000000 | 17.407256 | 3.579461e+01 | 39.802849         |
-| 0.997012 | 0.002988 | 17.407528 | 2.109260e-01 | 17.408806         |
-| 0.994033 | 0.005967 | 17.407540 | 2.082067e-01 | 17.408785         |
-| 0.991063 | 0.008937 | 17.407559 | 2.056636e-01 | 17.408774         |
-| 0.988102 | 0.011898 | 17.407585 | 2.031788e-01 | 17.408771         |
-| ...      | ...      | ...       | ...          | ...               |
-| 0.002555 | 0.997445 | 17.511596 | 3.340081e-07 | 17.511596         |
-| 0.002547 | 0.997453 | 17.511596 | 3.320125e-07 | 17.511596         |
-| 0.002540 | 0.997460 | 17.511597 | 3.300289e-07 | 17.511597         |
-| 0.002532 | 0.997468 | 17.511598 | 3.280571e-07 | 17.511598         |
-| 0.002525 | 0.997475 | 17.511599 | 3.260972e-07 | 17.511599         |
+| w_ls | w_sg | J_ls | J_sg | norm |
+| --- | --- | --- | --- | --- |
+| 1 | 0 | 17.4073 | 35.7946 | 39.8029 |
+| 0.997012 | 0.00298787 | 17.4075 | 0.210926 | 17.4088 |
+| 0.994033 | 0.00596681 | 17.4075 | 0.208207 | 17.4088 |
+| 0.991063 | 0.00893685 | 17.4076 | 0.205664 | 17.4088 |
+| 0.988102 | 0.011898 | 17.4076 | 0.203179 | 17.4088 |
+| ... | ... | ... | ... | ... |
+| 0.00255495 | 0.997445 | 17.5116 | 3.34008e-07 | 17.5116 |
+| 0.00254732 | 0.997453 | 17.5116 | 3.32013e-07 | 17.5116 |
+| 0.00253971 | 0.99746 | 17.5116 | 3.30029e-07 | 17.5116 |
+| 0.00253212 | 0.997468 | 17.5116 | 3.28057e-07 | 17.5116 |
+| 0.00252455 | 0.997475 | 17.5116 | 3.26097e-07 | 17.5116 |
+
 
 ```python
-# Writing the results
-model.theta = theta[position, :].reshape(-1, 1)
+model.theta = theta[position].reshape(-1, 1)
 model.final_model = bi_objective_gain.final_model
+model.pivv = get_index_from_regressor_code(model.regressor_code, model.final_model)
 yhat = model.predict(X=x_valid, y=y_valid)
 rrse = root_relative_squared_error(y_valid, yhat)
-r = pd.DataFrame(
-    results(
-        model.final_model,
-        model.theta,
-        model.err,
-        model.n_terms,
-        err_precision=3,
-        dtype="sci",
-    ),
-    columns=["Regressors", "Parameters", "ERR"],
-)
-
+r = pd.DataFrame(results_general(model, input_names=["u"]))
 r
 ```
 
-|   | Regressors        | Parameters   | ERR         |
-|---|------------------|--------------|-------------|
-| 0 | 1                | 1.4853E+00   | 9.999E-01   |
-| 1 | y(k-1)           | 5.4940E-01   | 2.042E-05   |
-| 2 | y(k-2)           | 4.0806E-01   | 1.108E-06   |
-| 3 | x1(k-1)          | -1.2581E+01  | 4.688E-06   |
-| 4 | x1(k-2)          | 1.2210E+01   | 3.922E-07   |
-| 5 | x1(k-1)^2        | 8.1686E+00   | 8.389E-07   |
-| 6 | x1(k-2)x1(k-1)   | -1.1122E+01  | 5.690E-07   |
-| 7 | x1(k-2)^2        | 2.9455E+00   | 3.827E-06   |
+| name | coef |
+| --- | --- |
+| 1 | 1.48525 |
+| y(k-1) | 0.549398 |
+| y(k-2) | 0.408056 |
+| u(k-1) | -12.5807 |
+| u(k-2) | 12.2095 |
+| u(k-1)^2 | 8.16863 |
+| u(k-1)u(k-2) | -11.1217 |
+| u(k-2)^2 | 2.94549 |
 
 
 ```python
@@ -1190,29 +1024,29 @@ plot_results(y=y_valid, yhat=yhat, n=1000)
 plt.figure(12)
 plt.title("Gain")
 plt.plot(
-    Uo,
-    gain,
-    linewidth=1.5,
-    linestyle="-",
-    marker="o",
-    label="Buck converter static gain",
+    Uo,
+    gain,
+    linewidth=1.5,
+    linestyle="-",
+    marker="o",
+    label="Buck converter static gain",
 )
-
 plt.plot(
-    Uo,
-    HR.dot(model.theta),
-    linestyle="-",
-    marker="^",
-    linewidth=1.5,
-    label="NARX model gain",
+    Uo,
+    HR @ model.theta,
+    linestyle="-",
+    marker="^",
+    linewidth=1.5,
+    label="Affine gain constraint",
 )
 plt.xlabel("$\\bar{u}$")
 plt.ylabel("$\\bar{g}$")
+plt.plot(Uo, buck_incremental_gain(model, Uo), label="Equilibrium slope", linewidth=2)
 plt.legend()
 plt.show()
 ```
 
-![](https://github.com/wilsonrljr/sysidentpy-data/blob/4085901293ba5ed5674bb2911ef4d1fa20f3438d/book/assets/buck_static_gain_mo_4.png?raw=true)
+![](https://github.com/wilsonrljr/sysidentpy-data/blob/6e7178e93806d195f9eb82e6e3afb2ff422b9900/book/assets/buck_static_gain_mo_4.png?raw=true)
 
 ```python
 plt.figure(11)
@@ -1231,12 +1065,12 @@ being the selected $\theta$:
 | ---------- | ------------ | ----------------------- |
 | $\theta_1$ | 0.54939785   | 0.54937289              |
 | $\theta_2$ | 0.40805603   | 0.40810168              |
-| $\theta_3$ | 1.48525190   | 1.48663719              |
-| $\theta_4$ | -12.58066084 | -12.58127183            |
+| $\theta_3$ | 1.48525191   | 1.48663719              |
+| $\theta_4$ | -12.58066075 | -12.58127183            |
 | $\theta_5$ | 8.16862622   | 8.16780294              |
-| $\theta_6$ | -11.12171897 | -11.11998621            |
-| $\theta_7$ | 12.20954849  | 12.20927355             |
-| $\theta_8$ | 2.94548501   | 2.9446532               |
+| $\theta_6$ | -11.12171900 | -11.11998621            |
+| $\theta_7$ | 12.20954840  | 12.20927355             |
+| $\theta_8$ | 2.94548504   | 2.9446532               |
 
 where:
 
@@ -1247,20 +1081,20 @@ $$
 and:
 
 $$
-E_{Python} = 17.408781
+E_{Python} = 17.408771
 $$
 
-## Additional Information
+## Additional information
 
-You can also access the matrix Q and H using the following methods
+The static information methods return the regressor matrix, its Gram matrix and the product of its transpose with the target vector. Index 0 returns `QR` or `HR`. Index 1 returns the corresponding Gram matrix.
 
-Matrix Q:
+$(QR)^T(QR)$
 
 ```python
 bi_objective_gain.build_static_function_information(Uo, Yo)[1]
 ```
 
-Matrix H+R:
+$(HR)^T(HR)$
 
 ```python
 bi_objective_gain.build_static_gain_information(Uo, Yo, gain)[1]

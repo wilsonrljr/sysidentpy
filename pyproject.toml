@@ -128,6 +128,7 @@ omit = [
     "sysidentpy/general_estimators/tests/*",
     "sysidentpy/metaheuristics/tests/*",
     "sysidentpy/metrics/tests/*",
+    "sysidentpy/model_analysis/tests/*",
     "sysidentpy/model_structure_selection/tests/*",
     "sysidentpy/parameter_estimation/tests/*",
     "sysidentpy/residues/tests/*",
