@@ -74,6 +74,11 @@ def test_set_weights_without_static_function():
     np.testing.assert_allclose(weights.sum(axis=0), np.ones(weights.shape[1]))
 
 
+def test_set_weights_dynamic_only():
+    weights = set_weights(static_function=False, static_gain=False)
+    np.testing.assert_array_equal(weights, [[1.0]])
+
+
 def test_train_test_split():
     """Test train_test_split with valid inputs."""
     x = np.random.rand(100, 5)
