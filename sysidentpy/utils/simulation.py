@@ -1,13 +1,10 @@
-from itertools import chain, combinations_with_replacement
-from typing import List
-
 import numpy as np
 
 
-def get_index_from_regressor_code(regressor_code: np.ndarray, model_code: List[int]):
-    """Get the index of user regressor in regressor space.
-
-    Took from: https://stackoverflow.com/questions/38674027/find-the-row-indexes-of-several-values-in-a-numpy-array/38674038#38674038
+def get_index_from_regressor_code(
+    regressor_code: np.ndarray, model_code: np.ndarray
+) -> np.ndarray:
+    """Find rows of the regressor space that occur in the model code.
 
     Parameters
     ----------
@@ -19,20 +16,32 @@ def get_index_from_regressor_code(regressor_code: np.ndarray, model_code: List[i
     Returns
     -------
     model_index : ndarray of int
-        Index of model code in the regressor space.
+        Matching indices in regressor-space order.
 
     """
-    dims = regressor_code.max(0) + 1
-    model_index = np.where(
-        np.isin(
-            np.ravel_multi_index(regressor_code.T, dims),
-            np.ravel_multi_index(model_code.T, dims),
+    regressor_code = np.asarray(regressor_code)
+    model_code = np.atleast_2d(model_code)
+    if regressor_code.ndim != 2 or model_code.shape[1:] != regressor_code.shape[1:]:
+        raise ValueError(
+            "Regressor and model codes must have the same number of columns."
         )
-    )[0]
-    return model_index
+    if regressor_code.dtype.kind not in "biu" or model_code.dtype.kind not in "biu":
+        raise TypeError("Regressor and model codes must be integers.")
+    if (
+        np.any(regressor_code < 0)
+        or np.any(model_code < 0)
+        or np.any(model_code > regressor_code.max(axis=0))
+    ):
+        raise ValueError("Regressor code outside the bounds of the regressor space.")
+
+    terms = {tuple(row) for row in model_code}
+    return np.fromiter(
+        (i for i, row in enumerate(regressor_code) if tuple(row) in terms),
+        dtype=np.intp,
+    )
 
 
-def list_output_regressor_code(model_code: List[int]) -> np.ndarray:
+def list_output_regressor_code(model_code: np.ndarray) -> np.ndarray:
     """Create a flattened array of output regressors.
 
     Parameters
@@ -51,7 +60,7 @@ def list_output_regressor_code(model_code: List[int]) -> np.ndarray:
     return np.asarray(regressor_code)
 
 
-def list_input_regressor_code(model_code: List[int]) -> np.ndarray:
+def list_input_regressor_code(model_code: np.ndarray) -> np.ndarray:
     """Create a flattened array of input regressors.
 
     Parameters

@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 from sysidentpy.utils.simulation import (
     list_output_regressor_code,
     list_input_regressor_code,
@@ -95,6 +96,26 @@ def test_get_index_from_regressor_code():
     )  # Expected indices of model_code in regressor_code
     result = get_index_from_regressor_code(regressor_code, model_code)
     np.testing.assert_array_equal(result, expected_output)
+
+
+def test_get_index_from_regressor_code_degree_six_preserves_space_order():
+    regressor_code = np.array(
+        [[0] * 6, [1001] * 6, [2001] * 6, [2001] * 5 + [1001], [1001] * 6]
+    )
+    model_code = regressor_code[[3, 1, 3]]
+    np.testing.assert_array_equal(
+        get_index_from_regressor_code(regressor_code, model_code), [1, 3, 4]
+    )
+
+
+@pytest.mark.parametrize(
+    ("model_code", "error"),
+    [([[1001]], ValueError), ([[0, 2002]], ValueError), ([[1001.5, 0]], TypeError)],
+)
+def test_get_index_from_regressor_code_rejects_invalid_codes(model_code, error):
+    space = np.array([[0, 0], [1001, 0], [2001, 1001]])
+    with pytest.raises(error):
+        get_index_from_regressor_code(space, np.array(model_code))
 
 
 def test_list_output_regressor_code():
