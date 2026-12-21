@@ -201,11 +201,13 @@ def test_theta_is_least_squares_on_dynamic_data_of_selected_terms(
 
 
 @pytest.mark.parametrize("include_initial_samples", [False, True])
-def test_extended_least_squares_estimation_runs_and_changes_parameters(
+def test_extended_least_squares_matches_dynamic_residuals(
     include_initial_samples,
 ):
     x, y = _data()
-    u_static, y_static = _static_data()
+    # Skip the two zero initial outputs so including the first rows affects the fit.
+    x, y = x[2:], y[2:]
+    u_static, y_static = _static_data(n=len(y))
     ls = _model(weights=(0.7, 0.3), order_selection=False, n_terms=4).fit(
         X=x,
         y=y,
@@ -217,6 +219,7 @@ def test_extended_least_squares_estimation_runs_and_changes_parameters(
         weights=(0.7, 0.3),
         order_selection=False,
         n_terms=4,
+        elag=[1, 3],
         estimator=LeastSquares(unbiased=True, uiter=10),
     ).fit(
         X=x,
@@ -226,8 +229,19 @@ def test_extended_least_squares_estimation_runs_and_changes_parameters(
         include_initial_samples=include_initial_samples,
     )
     assert_array_equal(ls.final_model, els.final_model)
-    assert np.all(np.isfinite(els.theta))
     assert not np.allclose(ls.theta, els.theta)
+    start = 0 if include_initial_samples else els.max_lag
+    lagged = build_lagged_matrix(x, y, 2, 2, "NARMAX")
+    psi = Polynomial(degree=2).fit(lagged, start)[:, els.pivv]
+    target = y[start:]
+    residual = target - psi @ ls.theta
+    for _ in range(10):
+        e1 = np.r_[0.0, residual[:-1, 0]]
+        e3 = np.r_[0.0, 0.0, 0.0, residual[:-3, 0]]
+        extended = np.column_stack((psi, e1, e3, e1**2, e1 * e3, e3**2))
+        params = np.linalg.lstsq(extended, target, rcond=None)[0]
+        residual = target - extended @ params
+    assert_allclose(els.theta, params[: els.n_terms], rtol=1e-9, atol=1e-11)
 
 
 def test_fit_releases_mixed_data_and_keeps_information_criteria():

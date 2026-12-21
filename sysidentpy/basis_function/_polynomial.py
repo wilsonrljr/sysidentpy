@@ -66,7 +66,8 @@ class Polynomial(BaseBasisFunction):
                 list(combinations_with_replacement(iterable, self.degree)),
                 dtype=np.int32,
             )
-            self._combination_cache[key] = combos
+            # Shallow copies can reuse existing arrays without sharing new entries.
+            self._combination_cache = {**self._combination_cache, key: combos}
         combinations = self._combination_cache[key]
         if not getattr(self, "include_bias", True):
             combinations = combinations[~np.all(combinations == 0, axis=1)]

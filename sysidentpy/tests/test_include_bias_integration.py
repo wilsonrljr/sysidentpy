@@ -398,6 +398,23 @@ def test_custom_native_subclass_without_hook_uses_compatible_fallback(
     assert np.all(np.isfinite(prediction))
 
 
+@pytest.mark.parametrize("basis_cls", [_TruncatedPolynomial, _TruncatedLegendre])
+def test_els_preserves_custom_layout_without_canonical_codes(basis_cls):
+    rng = np.random.default_rng(12)
+    psi = rng.normal(size=(50, 1))
+    y = 0.4 * psi + rng.normal(size=(50, 1))
+    estimator = LeastSquares()
+    theta = estimator.optimize(psi, y)
+    residual = y - psi @ theta
+    # Both custom bases keep only the intercept and the first lag.
+    extended = np.column_stack((psi, np.ones(len(y)), np.r_[0.0, residual[:-1, 0]]))
+    expected = np.linalg.lstsq(extended, y, rcond=None)[0]
+    result = estimator.unbiased_estimator(
+        psi, y, theta, 2, 1, estimator, basis_cls(degree=2), 1
+    )
+    assert_allclose(result, expected[:1])
+
+
 def test_unchanged_native_subclass_keeps_inherited_canonical_hook():
     basis_function = _UnchangedLegendre(degree=2, include_bias=False)
     native_basis = Legendre(degree=2, include_bias=False)

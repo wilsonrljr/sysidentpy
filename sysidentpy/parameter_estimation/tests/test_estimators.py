@@ -4,6 +4,7 @@ import numpy as np
 from numpy.testing import assert_almost_equal, assert_raises
 
 from sysidentpy import config_context
+from sysidentpy._lib._array_api import device, get_namespace
 from sysidentpy.model_structure_selection import FROLS
 from sysidentpy.basis_function import Polynomial
 from sysidentpy.tests._array_api_asserts import assert_allclose as xp_assert_allclose
@@ -394,7 +395,69 @@ def test_unbiased_least_squares():
         err_tol=None,
     )
     model.fit(X=x, y=y_signal)
-    assert_almost_equal(model.theta.shape[0], theta.shape[0], decimal=2)
+    np.testing.assert_allclose(model.theta, theta, rtol=1e-10)
+
+
+@pytest.mark.parametrize("backend_name", ["numpy", "array_api_strict", "torch"])
+@pytest.mark.parametrize(
+    ("intercept", "include_bias", "codes"),
+    [
+        (10.0, True, [0, 1001, 2001]),
+        (0.0, True, [2001, 1001]),
+        (0.0, False, [2001, 1001]),
+    ],
+)
+def test_els_preserves_selected_intercept(backend_name, intercept, include_bias, codes):
+    backend = pytest.importorskip(backend_name)
+    rng = np.random.default_rng(0)
+    u = rng.uniform(-1, 1, (500, 1))
+    e = rng.normal(0, 0.05, (500, 1))
+    y = np.zeros_like(u)
+    for k in range(1, len(y)):
+        y[k] = intercept + 0.5 * y[k - 1] + 0.8 * u[k - 1] + e[k] + 0.3 * e[k - 1]
+
+    # Fit only the selected process terms and the previous innovation.
+    columns = {0: np.ones(len(y) - 1), 1001: y[:-1, 0], 2001: u[:-1, 0]}
+    psi = np.column_stack([columns[code] for code in codes])
+    target = y[1:]
+    residual = target - psi @ np.linalg.lstsq(psi, target, rcond=None)[0]
+    for _ in range(20):
+        extended = np.column_stack((psi, np.r_[0.0, residual[:-1, 0]]))
+        params = np.linalg.lstsq(extended, target, rcond=None)[0]
+        residual = target - extended @ params
+    expected = params[: len(codes)]
+
+    basis = Polynomial(degree=1, include_bias=include_bias)
+    model = FROLS(
+        ylag=1,
+        xlag=1,
+        elag=1,
+        order_selection=False,
+        n_terms=len(codes),
+        basis_function=basis,
+        estimator=LeastSquares(unbiased=True, uiter=20),
+    )
+    inputs, outputs = backend.asarray(u), backend.asarray(y)
+    with config_context(array_api_dispatch=True):
+        model.fit(X=inputs, y=outputs)
+        np.testing.assert_array_equal(model.final_model[:, 0], codes)
+        assert get_namespace(model.theta) is get_namespace(outputs)
+        assert device(model.theta) == device(outputs)
+        xp_assert_allclose(model.theta, expected, rtol=1e-10, atol=1e-12)
+        prediction = model.predict(X=inputs, y=outputs, steps_ahead=1)
+        xp_assert_allclose(prediction[1:, :], psi @ expected, rtol=1e-10, atol=1e-12)
+    assert basis.include_bias is include_bias
+
+
+def test_els_does_not_populate_the_original_polynomial_cache():
+    basis = Polynomial(degree=1)
+    estimator = LeastSquares()
+    y = np.arange(10.0).reshape(-1, 1)
+    psi = np.ones_like(y)
+    theta = estimator.optimize(psi, y)
+    estimator.unbiased_estimator(psi, y, theta, 1, 1, estimator, basis, 1)
+
+    assert not basis._combination_cache
 
 
 def test_bvls_init():

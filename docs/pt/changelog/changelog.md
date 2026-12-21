@@ -5,6 +5,37 @@ title: Histórico de Alterações
 
 # Alterações no SysIdentPy
 
+## v0.9.2 (Não lançada)
+
+### COLABORADORES
+
+- Samir Angelo Milani Martins (samirmartins)
+- Wilson Rocha Lacerda Junior (wilsonrljr)
+
+### MUDANÇAS
+
+#### Seleção de Estrutura de Modelo
+
+- Adicionado o `MERR` (Multiobjective Error Reduction Ratio) para modelos NARMAX polinomiais SISO. O método combina sinais dinâmicos e estáticos antes da expansão polinomial e estima os parâmetros apenas com dados dinâmicos. Com `weights=(1, 0)` e `include_initial_samples=False`, equivale ao `FROLS` nas mesmas condições.
+
+#### Análise de Modelos
+
+- Adicionado o módulo `sysidentpy.model_analysis` para encontrar pontos de equilíbrio, linearizar modelos com bases `Polynomial` e `Bilinear` e classificar a estabilidade local.
+- Adicionadas as funções `plot_equilibria`, `plot_poles` e `plot_hysteresis`.
+
+#### Estimação de Parâmetros
+
+- Corrigido um erro no Extended Least Squares (`unbiased=True`). A constante nos regressores dos resíduos podia reduzir à metade o intercepto estimado pelo `LeastSquares`. Obrigado ao Samir Angelo Milani Martins por reportar o problema.
+- Corrigidos o mapeamento estático, o cálculo do ganho e os pesos no `AILS`. Com três objetivos, `weighing_matrix` segue a ordem dos dados dinâmicos, da função estática e do ganho estático. Em `J`, as duas últimas linhas continuam em ordem inversa.
+
+#### Utilitários de Regressores
+
+- Corrigida a busca em `get_index_from_regressor_code` para polinômios de grau elevado, mantendo a ordem dos regressores.
+
+#### Documentação e Exemplos
+
+- Adicionados tutoriais sobre `MERR` e estabilidade local. Atualizados o exemplo do conversor buck e o capítulo do livro sobre estimação multiobjetivo de parâmetros.
+
 ## v0.9.1
 
 ### COLABORADORES

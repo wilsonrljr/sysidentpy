@@ -31,7 +31,10 @@ from sysidentpy.model_structure_selection import (
     UOFR,
 )
 from sysidentpy.narmax_base import RegressorDictionary
-from sysidentpy.parameter_estimation.estimators import LeastSquares
+from sysidentpy.parameter_estimation.estimators import (
+    LeastSquares,
+    LeastSquaresMinimalResidual,
+)
 from sysidentpy.tests._array_api_asserts import assert_allclose as xp_assert_allclose
 from sysidentpy.tests._array_api_asserts import (
     assert_array_equal as xp_assert_array_equal,
@@ -1033,6 +1036,48 @@ def test_metamss_without_bias_uses_reduced_search_space(monkeypatch):
     assert not np.any(np.all(model.regressor_code == 0, axis=1))
     assert_array_equal(model.final_model, model.regressor_code[selected])
     assert model.theta.shape == (model.final_model.shape[0], 1)
+
+
+@pytest.mark.parametrize(
+    ("basis_cls", "options"),
+    [
+        (Bilinear, {}),
+        (Legendre, {"ensemble": True}),
+        (Bernstein, {"ensemble": True}),
+        (Hermite, {"ensemble": True}),
+        (HermiteNormalized, {"ensemble": True}),
+        (Laguerre, {"ensemble": True}),
+        (Fourier, {}),
+    ],
+)
+def test_els_keeps_residual_terms_in_basis_order(basis_cls, options):
+    basis = basis_cls(degree=2, **options)
+    expected_basis = (
+        basis_cls(degree=2, include_bias=False, **options)
+        if hasattr(basis, "include_bias")
+        else basis
+    )
+    y = np.random.default_rng(19).uniform(0, 1, (30, 1))
+    psi = np.ones_like(y)
+    estimator = LeastSquaresMinimalResidual()
+    estimator.optimize = MagicMock(wraps=estimator.optimize)
+    estimator.unbiased_estimator(psi, y, np.zeros((1, 1)), 2, 1, estimator, basis, 1)
+
+    lagged = np.column_stack((psi, np.r_[0, y[:-1, 0]], np.r_[0, 0, y[:-2, 0]]))
+    expected = expected_basis.fit(lagged, max_lag=0, ylag=2, model_type="NAR")
+    extended = estimator.optimize.call_args.args[0]
+    assert_allclose(extended, np.column_stack((psi, expected)))
+
+
+def test_els_without_residual_terms_keeps_initial_parameters():
+    y = np.arange(10.0).reshape(-1, 1)
+    psi = np.ones_like(y)
+    estimator = LeastSquares()
+    theta = estimator.optimize(psi, y)
+    result = estimator.unbiased_estimator(
+        psi, y, theta, 1, 1, estimator, Bilinear(degree=1), 1
+    )
+    assert_allclose(result, theta)
 
 
 def test_extended_least_squares_without_bias_keeps_selected_model_aligned():

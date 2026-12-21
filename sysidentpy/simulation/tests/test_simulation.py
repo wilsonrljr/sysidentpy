@@ -1,7 +1,6 @@
 # pylint: disable=protected-access,unused-variable
 import numpy as np
 import pytest
-from unittest.mock import MagicMock
 from numpy.testing import assert_almost_equal, assert_raises
 
 from sysidentpy._config import config_context
@@ -810,46 +809,26 @@ def test_simulate_estimates_parameters_without_bias_in_model_order():
     assert yhat.shape == y_valid.shape
 
 
-def test_simulate_unbiased_estimator_called_without_err():
-    x_train, x_valid, y_train, y_valid = _small_siso_dataset()
-    estimator = LeastSquares(unbiased=True, uiter=1)
-    estimator.unbiased_estimator = MagicMock(wraps=estimator.unbiased_estimator)
+@pytest.mark.parametrize("calculate_err", [False, True])
+def test_simulate_unbiased_estimator_preserves_model_order(calculate_err):
+    y = _nar_observed_series()
+    model = np.array([[1002], [0], [1001]])
     simulator = SimulateNARMAX(
-        basis_function=Polynomial(),
-        estimator=estimator,
+        model_type="NAR",
+        basis_function=Polynomial(degree=1),
+        estimator=LeastSquares(unbiased=True, uiter=1),
+        elag=1,
         estimate_parameter=True,
-        calculate_err=False,
+        calculate_err=calculate_err,
     )
-    model = np.array([[1001, 0], [2001, 1001], [2002, 0]])
-    simulator.simulate(
-        X_train=x_train,
-        y_train=y_train,
-        X_test=x_valid,
-        y_test=y_valid,
-        model_code=model,
-    )
-    assert estimator.unbiased_estimator.called
+    simulator.simulate(y_train=y, y_test=y, model_code=model, steps_ahead=1)
 
-
-def test_simulate_unbiased_estimator_called_with_err():
-    x_train, x_valid, y_train, y_valid = _small_siso_dataset()
-    estimator = LeastSquares(unbiased=True, uiter=1)
-    estimator.unbiased_estimator = MagicMock(wraps=estimator.unbiased_estimator)
-    simulator = SimulateNARMAX(
-        basis_function=Polynomial(),
-        estimator=estimator,
-        estimate_parameter=True,
-        calculate_err=True,
-    )
-    model = np.array([[1001, 0], [2001, 1001], [2002, 0]])
-    simulator.simulate(
-        X_train=x_train,
-        y_train=y_train,
-        X_test=x_valid,
-        y_test=y_valid,
-        model_code=model,
-    )
-    assert estimator.unbiased_estimator.called
+    psi = np.column_stack((y[:-2], np.ones(len(y) - 2), y[1:-1]))
+    residual = y[2:] - psi @ np.linalg.lstsq(psi, y[2:], rcond=None)[0]
+    extended = np.column_stack((psi, np.r_[0.0, residual[:-1, 0]]))
+    expected = np.linalg.lstsq(extended, y[2:], rcond=None)[0]
+    np.testing.assert_array_equal(simulator.final_model, model)
+    np.testing.assert_allclose(simulator.theta, expected[:3], rtol=1e-10)
 
 
 def test_predict_paths_cover_all_branches():

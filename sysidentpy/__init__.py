@@ -1,4 +1,4 @@
-__version__ = "0.9.1"
+__version__ = "0.9.2"
 
 from sysidentpy._config import config_context, get_config, set_config
 
