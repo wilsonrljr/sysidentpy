@@ -1,9 +1,38 @@
 """Base class for Basis Function."""
 
 from abc import ABCMeta, abstractmethod
+from copy import copy
 
-from sysidentpy._lib._array_api import _concat, get_namespace
+import numpy as np
+
+from sysidentpy._lib._array_api import (
+    _concat,
+    _get_namespace_and_device,
+    _zeros,
+    get_namespace,
+)
+from sysidentpy.narmax_base import RegressorDictionary
 from sysidentpy.utils.information_matrix import build_output_matrix
+
+
+def _residual_regressor_indices(basis_function, elag):
+    """Return residual regressor indices excluding the explicit bias term."""
+    if not getattr(basis_function, "include_bias", True) or not hasattr(
+        basis_function, "_get_feature_codes"
+    ):
+        return None
+
+    dictionary = RegressorDictionary(
+        ylag=elag, model_type="NAR", basis_function=basis_function
+    )
+    codes, canonical = dictionary._build_basis_feature_codes(
+        np.r_[0, dictionary.get_y_lag_list()]
+    )
+    if not canonical:
+        return None
+
+    nonconstant = np.any(codes != 0, axis=1)
+    return None if nonconstant.all() else np.flatnonzero(nonconstant)
 
 
 def _initial_values(psi):
@@ -146,10 +175,16 @@ class BaseEstimator(metaclass=ABCMeta):
         - Wikipedia entry on Least Squares
            https://en.wikipedia.org/wiki/Least_squares
         """
-        xp = get_namespace(psi, y)
+        basis_function = copy(basis_function)
+        indices = _residual_regressor_indices(basis_function, elag)
+        if indices is not None and indices.size == 0:
+            return theta
+
+        xp, device = _get_namespace_and_device(psi, y)
         e = y - psi @ theta
+        padding = _zeros(xp, (max_lag, 1), dtype=e.dtype, target_device=device)
         for _ in range(uiter):
-            e = _concat(xp, [xp.zeros((max_lag, 1), dtype=e.dtype), e], axis=0)
+            e = _concat(xp, [padding, e], axis=0)
 
             lagged_data = build_output_matrix(e, elag)
 
@@ -158,7 +193,7 @@ class BaseEstimator(metaclass=ABCMeta):
                 max_lag,
                 ylag=elag,
                 model_type="NAR",  # using residuals, but the same method as NAR
-                predefined_regressors=None,
+                predefined_regressors=indices,
             )
 
             psi_extended = _concat(xp, [psi, e_regressors], axis=1)

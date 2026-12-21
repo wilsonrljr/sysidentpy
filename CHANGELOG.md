@@ -1,15 +1,30 @@
 # Changes in SysIdentPy
 
-## Unreleased
+## v0.9.2 (Unreleased)
 
 ### CONTRIBUTORS
 
 - Samir Angelo Milani Martins (samirmartins)
+- Wilson Rocha Lacerda Junior (wilsonrljr)
 
 ### CHANGES
 
 - **Model Structure Selection:**
-    - Added `MERR` for multiobjective NARMAX structure selection. It combines dynamic and static signals before polynomial expansion and estimates parameters from the dynamic data. With `weights=(1, 0)` and `include_initial_samples=False`, it matches `FROLS` when both use the same estimator and model settings.
+    - Added `MERR` (Multiobjective Error Reduction Ratio) for polynomial SISO NARMAX models. It combines dynamic and static signals before polynomial expansion and uses only dynamic data to estimate parameters. With `weights=(1, 0)` and `include_initial_samples=False`, it matches `FROLS` under the same settings.
+
+- **Model Analysis:**
+    - Added `sysidentpy.model_analysis` to find equilibria, linearize `Polynomial` and `Bilinear` models and classify local stability.
+    - Added `plot_equilibria`, `plot_poles` and `plot_hysteresis`.
+
+- **Parameter Estimation:**
+    - Fixed a bug in Extended Least Squares (`unbiased=True`) where a constant in the residual regressors could halve the `LeastSquares` intercept. Thanks to Samir Angelo Milani Martins for reporting it.
+    - Fixed static mapping, gain calculation and objective weighting in `AILS`. For three objectives, `weighing_matrix` uses dynamic data, static function and static gain, in that order. `J` keeps the last two in reverse order.
+
+- **Regressor Utilities:**
+    - Fixed `get_index_from_regressor_code` for high-degree polynomials while preserving regressor order.
+
+- **Documentation & Examples:**
+    - Added tutorials on `MERR` and local stability. Updated the buck converter example and the book chapter on multiobjective parameter estimation.
 
 ## v0.9.1
 
