@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import datetime as _dt
 import logging
 import os
 from typing import Any, Dict
@@ -17,7 +16,7 @@ _PEPY_URL = "https://api.pepy.tech/api/v2/projects/sysidentpy"
 def _format_compact(value: float | None) -> str:
     """Return a short human-readable representation for download counts."""
     if value is None or value < 0:
-        return "56K+"
+        return "74K+"
     if value >= 1_000_000:
         return f"{value / 1_000_000:.1f}".rstrip("0").rstrip(".") + "M+"
     if value >= 1_000:
@@ -30,7 +29,6 @@ def _fetch_pepy_stats(api_key: str | None) -> Dict[str, Any]:
     stats: Dict[str, Any] = {
         "total_downloads": None,
         "downloads_month": None,
-        "last_updated": None,
         "latest_version": None,
     }
 
@@ -43,11 +41,7 @@ def _fetch_pepy_stats(api_key: str | None) -> Dict[str, Any]:
     try:
         response = requests.get(_PEPY_URL, headers=headers, timeout=10)
         if not response.ok:
-            logging.warning(
-                "PePy API responded with status %s: %s",
-                response.status_code,
-                response.text,
-            )
+            logging.warning("PePy API responded with status %s", response.status_code)
             return stats
         data = response.json()
     except requests.RequestException as exc:  # pragma: no cover - network error
@@ -64,20 +58,20 @@ def _fetch_pepy_stats(api_key: str | None) -> Dict[str, Any]:
     versions = data.get("versions") or []
     if isinstance(versions, list) and versions:
         stats["latest_version"] = str(versions[-1])
-    stats["last_updated"] = _dt.datetime.utcnow().isoformat() + "Z"
     return stats
 
 
 def on_config(config):
     """MkDocs hook executed once the configuration is loaded."""
-    api_key = os.getenv("PEPY_API_KEY", "").strip()
-    pepy_stats = _fetch_pepy_stats(api_key)
-    pepy_stats["formatted_total"] = _format_compact(pepy_stats["total_downloads"])
+    if "pepy_stats" not in config.extra:
+        api_key = os.getenv("PEPY_API_KEY", "").strip()
+        stats = _fetch_pepy_stats(api_key)
+        stats["formatted_total"] = _format_compact(stats["total_downloads"])
+        config.extra["pepy_stats"] = stats
 
-    config.extra.setdefault("pepy_stats", pepy_stats)
     config.extra["sysidentpy_version"] = _SYSIDENTPY_VERSION
     config.extra.setdefault("pypi_version", _SYSIDENTPY_VERSION)
-    latest_version = pepy_stats.get("latest_version")
+    latest_version = config.extra["pepy_stats"].get("latest_version")
     if latest_version:
         config.extra["latest_pypi_version"] = latest_version
     return config
@@ -94,3 +88,10 @@ def on_page_markdown(markdown, page, config, files):
     for placeholder, value in replacements.items():
         markdown = markdown.replace(placeholder, str(value))
     return markdown
+
+
+def on_post_template(output, template_name, config):
+    """Keep the English 404 page when building the other languages."""
+    if template_name == "404.html" and config.theme["language"] != "en":
+        return ""
+    return output

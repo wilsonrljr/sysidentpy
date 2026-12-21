@@ -9,7 +9,6 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     env:
-      PEPY_API_KEY: ${{ secrets.PEPY_API_KEY }}
       cache_id: ""
     steps:
       - uses: actions/checkout@v4
@@ -29,6 +28,7 @@ jobs:
           path: .cache
           restore-keys: |
             mkdocs-material-
-      - run: pip install ."[dev,docs]"
-      - run: mkdocs build --strict
-      - run: mkdocs gh-deploy --clean --force
+      - run: pip install ".[docs]"
+      - run: mkdocs gh-deploy --strict --clean --force
+        env:
+          PEPY_API_KEY: ${{ secrets.PEPY_API_KEY }}

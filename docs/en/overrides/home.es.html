@@ -3,7 +3,6 @@
 {% set pepy_stats = config.extra.pepy_stats | default({}) %}
 {% set pepy_total = pepy_stats.total_downloads %}
 {% set pepy_month = pepy_stats.downloads_month %}
-{% set pepy_updated = pepy_stats.last_updated %}
 {% set pepy_formatted = pepy_stats.formatted_total | default('74K+') %}
 {% set pypi_version = config.extra.pypi_version | default('0.6.0', true) %}
 {% block tabs %} {{ super() }}
@@ -555,8 +554,6 @@
 
   fetchContributors();
 
-  let pepyApiKey = "";
-
   function formatStatValue(value, labelText = "") {
     if (!Number.isFinite(value)) {
       return "0";
@@ -574,14 +571,6 @@
     return Math.round(value).toString();
   }
 
-  function updateHeroDownloads(value) {
-    const badge = document.getElementById('downloads-count');
-    if (!badge || value === undefined || value === null || isNaN(value)) {
-      return;
-    }
-    badge.textContent = `${formatStatValue(Number(value))}+`;
-  }
-
   function updateStatNumber(statKey, value) {
     const statElement = document.querySelector(`.stat-number[data-stat="${statKey}"]`);
     if (!statElement || value === undefined || value === null || isNaN(value)) {
@@ -595,52 +584,13 @@
     }
   }
 
-  function parseDatasetNumber(value) {
-    if (typeof value !== 'string' || value.trim() === '') {
-      return null;
-    }
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-
-  function hydratePepyStats(section) {
-    if (!section) {
-      return;
-    }
-    const totalDownloads = parseDatasetNumber(section.dataset.pepyTotal);
-    const monthlyDownloads = parseDatasetNumber(section.dataset.pepyMonth);
-    if (totalDownloads !== null) {
-      updateStatNumber('downloads-total', totalDownloads);
-      updateHeroDownloads(totalDownloads);
-    }
-    if (monthlyDownloads !== null) {
-      updateStatNumber('downloads-month', monthlyDownloads);
-    }
-  }
-
   // Fetch GitHub stats for badges and numbers
   async function fetchGitHubStats() {
     const repoUrl = "https://api.github.com/repos/wilsonrljr/sysidentpy";
-    const pepyUrl = "https://api.pepy.tech/api/v2/projects/sysidentpy";
     try {
-      const repoPromise = fetch(repoUrl);
-      const pepyPromise = pepyApiKey
-        ? fetch(pepyUrl, {
-          headers: {
-            "X-Api-Key": pepyApiKey,
-            Accept: "application/json",
-          },
-        }).catch(() => null)
-        : Promise.resolve(null);
-
-      const [repoResponse, pepyResponse] = await Promise.all([
-        repoPromise,
-        pepyPromise,
-      ]);
-
+      const repoResponse = await fetch(repoUrl);
       if (!repoResponse.ok) throw new Error("Error fetching GitHub data");
       const repoData = await repoResponse.json();
-      const pepyData = pepyResponse && pepyResponse.ok ? await pepyResponse.json() : null;
 
       // Update hero badges
       const starsElement = document.getElementById("stars-count");
@@ -654,13 +604,6 @@
       const currentYear = new Date().getFullYear();
       const yearsActive = Math.max(1, currentYear - createdYear);
       updateStatNumber('years-active', yearsActive);
-
-      if (pepyData) {
-        updateStatNumber('downloads-total', pepyData.total_downloads);
-        updateHeroDownloads(pepyData.total_downloads);
-        const monthlyDownloads = pepyData.downloads?.last_month ?? pepyData.downloads?.last_week ?? pepyData.downloads?.last_day ?? 0;
-        updateStatNumber('downloads-month', monthlyDownloads);
-      }
     } catch (error) {
       console.error("Error fetching GitHub stats:", error);
     }
@@ -713,9 +656,6 @@
 
   // Initialize animations and fetch data
   document.addEventListener('DOMContentLoaded', () => {
-    const bigNumbersSection = document.getElementById('big-numbers');
-    hydratePepyStats(bigNumbersSection);
-    pepyApiKey = (bigNumbersSection?.dataset.pepyKey || '').trim();
     fetchGitHubStats().finally(() => {
       animateNumbers();
     });
@@ -749,9 +689,7 @@
   });
 </script>
 
-<section id="big-numbers" data-pepy-key="{{ config.extra.pepy_api_key | default('', true) }}"
-  data-pepy-total="{{ pepy_total | default('74000', true) }}" data-pepy-month="{{ pepy_month | default('', true) }}"
-  data-pepy-updated="{{ pepy_updated | default('', true) }}">
+<section id="big-numbers">
   <div class="container">
     <div class="row text-center">
       <div class="col">
@@ -773,14 +711,14 @@
             <div class="stat-icon">
               <i class="fas fa-download"></i>
             </div>
-            <h6 class="stat-number" data-stat="downloads-total" data-target="74000">0</h6>
+            <h6 class="stat-number" data-stat="downloads-total" data-target="{{ pepy_total | default('74000', true) }}">0</h6>
             <p class="stat-label">Descargas totales</p>
           </div>
           <div class="stat-card">
             <div class="stat-icon">
               <i class="fas fa-chart-line"></i>
             </div>
-            <h6 class="stat-number" data-stat="downloads-month" data-target="1500">0</h6>
+            <h6 class="stat-number" data-stat="downloads-month" data-target="{{ pepy_month | default('1500', true) }}">0</h6>
             <p class="stat-label">Descargas/Mes</p>
           </div>
           <div class="stat-card">
