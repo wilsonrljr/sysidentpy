@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
 
 import requests
@@ -16,7 +17,7 @@ _PEPY_URL = "https://api.pepy.tech/api/v2/projects/sysidentpy"
 def _format_compact(value: float | None) -> str:
     """Return a short human-readable representation for download counts."""
     if value is None or value < 0:
-        return "74K+"
+        return "—"
     if value >= 1_000_000:
         return f"{value / 1_000_000:.1f}".rstrip("0").rstrip(".") + "M+"
     if value >= 1_000:
@@ -50,11 +51,14 @@ def _fetch_pepy_stats(api_key: str | None) -> Dict[str, Any]:
 
     stats["total_downloads"] = data.get("total_downloads")
     downloads = data.get("downloads") or {}
-    stats["downloads_month"] = (
-        downloads.get("last_month")
-        or downloads.get("last_week")
-        or downloads.get("last_day")
-    )
+    today = datetime.now(timezone.utc).date()
+    start = (today - timedelta(days=30)).isoformat()
+    end = today.isoformat()
+    daily_downloads = [
+        sum(counts.values()) for day, counts in downloads.items() if start <= day < end
+    ]
+    if daily_downloads:
+        stats["downloads_month"] = sum(daily_downloads)
     versions = data.get("versions") or []
     if isinstance(versions, list) and versions:
         stats["latest_version"] = str(versions[-1])

@@ -3,7 +3,7 @@
 {% set pepy_stats = config.extra.pepy_stats | default({}) %}
 {% set pepy_total = pepy_stats.total_downloads %}
 {% set pepy_month = pepy_stats.downloads_month %}
-{% set pepy_formatted = pepy_stats.formatted_total | default('74K+') %}
+{% set pepy_formatted = pepy_stats.formatted_total | default('—') %}
 {% set pypi_version = config.extra.pypi_version | default('0.6.0', true) %}
 {% block tabs %} {{ super() }}
 
@@ -611,7 +611,7 @@
 
   // Animate numbers on scroll
   function animateNumbers() {
-    const stats = document.querySelectorAll('.stat-number');
+    const stats = document.querySelectorAll('.stat-number[data-target]');
     const observer = new IntersectionObserver((entries) => {
       entries.forEach(entry => {
         if (entry.isIntersecting && !entry.target.classList.contains('animated')) {
@@ -711,14 +711,16 @@
             <div class="stat-icon">
               <i class="fas fa-download"></i>
             </div>
-            <h6 class="stat-number" data-stat="downloads-total" data-target="{{ pepy_total | default('74000', true) }}">0</h6>
+            <h6 class="stat-number" data-stat="downloads-total"
+              {% if pepy_total is number %} data-target="{{ pepy_total }}"{% endif %}>—</h6>
             <p class="stat-label">Descargas totales</p>
           </div>
           <div class="stat-card">
             <div class="stat-icon">
               <i class="fas fa-chart-line"></i>
             </div>
-            <h6 class="stat-number" data-stat="downloads-month" data-target="{{ pepy_month | default('1500', true) }}">0</h6>
+            <h6 class="stat-number" data-stat="downloads-month"
+              {% if pepy_month is number %} data-target="{{ pepy_month }}"{% endif %}>—</h6>
             <p class="stat-label">Descargas/Mes</p>
           </div>
           <div class="stat-card">
