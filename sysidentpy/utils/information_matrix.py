@@ -50,12 +50,62 @@ def _real_matrix(data, name: str) -> np.ndarray:
     return matrix
 
 
-def _normalize_lag_input(lag_value):
-    """Return lag values as a numpy array while preserving user order."""
-    if isinstance(lag_value, (list, tuple, np.ndarray)):
-        return np.asarray(lag_value, dtype=int)
+def _normalize_lag_input(lag_value, name: str = "lag"):
+    """Return lag values as a numpy array while preserving user order.
 
-    return np.asarray([lag_value], dtype=int)
+    Lags must be positive integers with no repeats. A repeated lag adds the same
+    lagged column twice, which silently produces a model whose terms share one
+    regressor, and a lag below one cannot index the lagged window at all, so both
+    are rejected here instead of surfacing later as a wrong model or an
+    ``IndexError`` from the matrix build.
+
+    Parameters
+    ----------
+    lag_value : int, list of int, tuple of int, or ndarray of int
+        Lags to normalize.
+    name : str
+        Name used in the error message, usually ``"ylag"`` or ``"xlag"``.
+
+    Returns
+    -------
+    ndarray of int
+        The lags in the order the user gave them.
+
+    """
+    if isinstance(lag_value, (list, tuple, np.ndarray)):
+        values = np.asarray(lag_value)
+    else:
+        values = np.asarray([lag_value])
+
+    if values.size == 0:
+        raise ValueError(f"{name} must contain at least one lag. Got {lag_value}")
+
+    if values.dtype.kind not in "iu":
+        try:
+            as_float = values.astype(float)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"{name} must be integer or list of integers. Got {lag_value}"
+            ) from exc
+
+        if not np.all(np.isfinite(as_float)) or not np.all(
+            as_float == np.floor(as_float)
+        ):
+            raise ValueError(
+                f"{name} must be integer or list of integers. Got {lag_value}"
+            )
+
+        values = as_float.astype(int)
+
+    lags = values.astype(int, copy=False)
+
+    if np.any(lags < 1):
+        raise ValueError(f"{name} must be integer or list and > zero. Got {lag_value}")
+
+    if np.unique(lags).size != lags.size:
+        raise ValueError(f"{name} must not contain repeated lags. Got {lag_value}")
+
+    return lags
 
 
 def _build_sliding_windows(data: np.ndarray, max_lag: int) -> np.ndarray:
@@ -161,9 +211,9 @@ def _create_lagged_x(x: np.ndarray, n_inputs: int, xlag) -> np.ndarray:
     x = _ensure_2d_array(x, xp)
 
     if n_inputs == 1:
-        lag_list = _normalize_lag_input(xlag)
+        lag_list = _normalize_lag_input(xlag, name="xlag")
     else:
-        lag_list = [_normalize_lag_input(lag_value) for lag_value in xlag]
+        lag_list = [_normalize_lag_input(lag_value, name="xlag") for lag_value in xlag]
 
     max_lag = (
         int(max(lag.max() for lag in lag_list))
@@ -208,7 +258,7 @@ def _create_lagged_y(y: np.ndarray, ylag) -> np.ndarray:
     xp = get_namespace(y)
     y = _ensure_2d_array(y, xp)
 
-    lag_array = _normalize_lag_input(ylag)
+    lag_array = _normalize_lag_input(ylag, name="ylag")
     max_lag = int(np.max(lag_array))
     windows = _build_sliding_windows(y, max_lag)
     lagged_columns = []
