@@ -50,10 +50,25 @@ def _real_matrix(data, name: str) -> np.ndarray:
     return matrix
 
 
+def _is_integer(value) -> bool:
+    """True for an integer lag, and false for a bool or a float.
+
+    ``bool`` is an ``int`` subclass and ``numpy`` has its own integer types, so
+    the check is explicit instead of ``isinstance(value, int)``.
+
+    """
+    if isinstance(value, (bool, np.bool_)):
+        return False
+
+    return isinstance(value, (int, np.integer))
+
+
 def _normalize_lag_input(lag_value, name: str = "lag"):
     """Return lag values as a numpy array while preserving user order.
 
-    Lags must be positive integers with no repeats. A repeated lag adds the same
+    Lags must be positive integers with no repeats. A float, a bool or a
+    string is rejected rather than converted, so ``[1.0]`` does not pass here and
+    then fail while the matrix is built. A repeated lag adds the same
     lagged column twice, which silently produces a model whose terms share one
     regressor, and a lag below one cannot index the lagged window at all, so both
     are rejected here instead of surfacing later as a wrong model or an
@@ -73,31 +88,20 @@ def _normalize_lag_input(lag_value, name: str = "lag"):
 
     """
     if isinstance(lag_value, (list, tuple, np.ndarray)):
-        values = np.asarray(lag_value)
+        values = np.asarray(lag_value, dtype=object)
     else:
-        values = np.asarray([lag_value])
+        values = np.asarray([lag_value], dtype=object)
 
     if values.size == 0:
         raise ValueError(f"{name} must contain at least one lag. Got {lag_value}")
 
-    if values.dtype.kind not in "iu":
-        try:
-            as_float = values.astype(float)
-        except (TypeError, ValueError) as exc:
-            raise ValueError(
-                f"{name} must be integer or list of integers. Got {lag_value}"
-            ) from exc
+    # Every lag is checked as an integer rather than converted to one: 1.0,
+    # True and "2" would all survive a float conversion, and the caller then
+    # computes the maximum lag from the original value and fails further in.
+    if not all(_is_integer(value) for value in values.flat):
+        raise ValueError(f"{name} must be integer or list of integers. Got {lag_value}")
 
-        if not np.all(np.isfinite(as_float)) or not np.all(
-            as_float == np.floor(as_float)
-        ):
-            raise ValueError(
-                f"{name} must be integer or list of integers. Got {lag_value}"
-            )
-
-        values = as_float.astype(int)
-
-    lags = values.astype(int, copy=False)
+    lags = np.array([int(value) for value in values.flat], dtype=int).reshape(values.shape)
 
     if np.any(lags < 1):
         raise ValueError(f"{name} must be integer or list and > zero. Got {lag_value}")

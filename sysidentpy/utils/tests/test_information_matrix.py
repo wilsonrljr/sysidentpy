@@ -230,6 +230,36 @@ def test_normalize_lag_input_scalar():
     assert_equal(lag_array, np.array([2]))
 
 
+def test_normalize_lag_input_accepts_numpy_integers():
+    lag_array = _normalize_lag_input([np.int64(3), np.int32(1)])
+
+    assert_equal(lag_array, np.array([3, 1]))
+
+
+@pytest.mark.parametrize(
+    "lag_value",
+    [
+        [1.0],
+        [1, 2.0],
+        [True],
+        [np.bool_(True)],
+        ["2"],
+        [1 + 0j],
+        [np.float64(3.0)],
+    ],
+)
+def test_normalize_lag_input_rejects_non_integer_lags(lag_value):
+    with pytest.raises(ValueError, match="integer or list of integers"):
+        _normalize_lag_input(lag_value)
+
+
+def test_normalize_lag_input_rejects_a_float_that_frols_would_fail_on():
+    """A float lag used to pass here and raise a TypeError further in."""
+
+    with pytest.raises(ValueError, match="integer or list of integers"):
+        _normalize_lag_input(np.array([1.0]))
+
+
 def test_normalize_lag_input_rejects_repeated_lags():
     with pytest.raises(ValueError, match="must not contain repeated lags"):
         _normalize_lag_input([1, 1], name="ylag")
