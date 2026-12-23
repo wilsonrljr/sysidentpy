@@ -230,6 +230,69 @@ def test_normalize_lag_input_scalar():
     assert_equal(lag_array, np.array([2]))
 
 
+def test_normalize_lag_input_accepts_numpy_integers():
+    lag_array = _normalize_lag_input([np.int64(3), np.int32(1)])
+
+    assert_equal(lag_array, np.array([3, 1]))
+
+
+@pytest.mark.parametrize(
+    "lag_value",
+    [
+        [1.0],
+        [1, 2.0],
+        [True],
+        [np.bool_(True)],
+        ["2"],
+        [1 + 0j],
+        [np.float64(3.0)],
+    ],
+)
+def test_normalize_lag_input_rejects_non_integer_lags(lag_value):
+    with pytest.raises(ValueError, match="integer or list of integers"):
+        _normalize_lag_input(lag_value)
+
+
+def test_normalize_lag_input_rejects_a_float_that_frols_would_fail_on():
+    """A float lag used to pass here and raise a TypeError further in."""
+
+    with pytest.raises(ValueError, match="integer or list of integers"):
+        _normalize_lag_input(np.array([1.0]))
+
+
+def test_normalize_lag_input_rejects_repeated_lags():
+    with pytest.raises(ValueError, match="must not contain repeated lags"):
+        _normalize_lag_input([1, 1], name="ylag")
+
+
+def test_normalize_lag_input_rejects_negative_lag():
+    with pytest.raises(ValueError, match="must be integer or list and > zero"):
+        _normalize_lag_input([-1, 1], name="ylag")
+
+
+def test_normalize_lag_input_rejects_non_integer_lag():
+    with pytest.raises(ValueError, match="must be integer or list of integers"):
+        _normalize_lag_input([1.5], name="xlag")
+
+
+def test_create_lagged_y_rejects_repeated_lags():
+    y = np.array([1.0, 2.0, 3.0, 4.0])
+    with pytest.raises(ValueError, match="must not contain repeated lags"):
+        _create_lagged_y(y, ylag=[1, 1])
+
+
+def test_create_lagged_y_rejects_negative_lag_with_a_clear_error():
+    y = np.array([1.0, 2.0, 3.0, 4.0])
+    with pytest.raises(ValueError, match="must be integer or list and > zero"):
+        _create_lagged_y(y, ylag=[-1, 1])
+
+
+def test_create_lagged_x_rejects_repeated_lags():
+    X = np.array([1.0, 2.0, 3.0, 4.0]).reshape(-1, 1)
+    with pytest.raises(ValueError, match="must not contain repeated lags"):
+        _create_lagged_x(x=X, n_inputs=1, xlag=[1, 1])
+
+
 def test_create_lagged_y_accepts_one_dimensional_input():
     y = np.array([1.0, 2.0, 3.0, 4.0])
     result = _create_lagged_y(y, ylag=[1])
