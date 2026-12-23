@@ -547,6 +547,24 @@ def test_err_nfir():
     assert s.max_lag == 3
 
 
+def test_simulate_preserves_err_in_model_order():
+    # An impulse makes the lagged inputs orthogonal.
+    x = np.array([[0.0], [0.0], [1.0], [0.0], [0.0], [0.0]])
+    y = np.array([[0.0], [0.0], [0.0], [3.0], [2.0], [1.0]])
+    model = np.array([[2003], [2001], [2002]])
+    simulator = SimulateNARMAX(
+        model_type="NFIR",
+        basis_function=Polynomial(degree=1),
+        estimator=LeastSquares(),
+        calculate_err=True,
+    )
+    simulator.simulate(X_train=x, y_train=y, X_test=x, y_test=y, model_code=model)
+
+    np.testing.assert_array_equal(simulator.final_model, model)
+    np.testing.assert_allclose(simulator.theta, [[1.0], [3.0], [2.0]])
+    np.testing.assert_allclose(simulator.err, np.array([1.0, 9.0, 4.0]) / 14)
+
+
 def test_estimate_parameter_els():
     x_train, x_valid, y_train, y_valid = get_siso_data(
         n=1000, colored_noise=False, sigma=0.001, train_percentage=90
