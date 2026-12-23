@@ -485,9 +485,7 @@ class OFRBase(BaseMSS, metaclass=ABCMeta):
         xp = get_namespace(psi, y)
         target_device = _device(psi, y)
         squared_y = xp.sum(y[self.max_lag :, :] ** 2)
-        squared_y = float(
-            xp.asarray(max(float(squared_y), float(np.finfo(np.float64).eps)))
-        )
+        squared_y = max(float(squared_y), float(np.finfo(np.float64).eps))
         tmp_psi = _copy(xp, psi)
         y = xp.reshape(y[self.max_lag :, 0], (-1, 1))
         tmp_y = _copy(xp, y)
