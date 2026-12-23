@@ -498,7 +498,7 @@ class OFRBase(BaseMSS, metaclass=ABCMeta):
         )
         err = _zeros(xp, dimension, dtype=tmp_psi.dtype, target_device=target_device)
 
-        for i in range(dimension):
+        for i in range(min(dimension, process_term_number)):
             tmp_err_slice = _compute_err_slice(
                 tmp_psi,
                 tmp_y,
@@ -533,9 +533,6 @@ class OFRBase(BaseMSS, metaclass=ABCMeta):
                         err[i + 1 :],
                     ]
                 )
-            if i == process_term_number:
-                break
-
             if _is_numpy_namespace(xp):
                 tmp_psi[:, [piv_index, i]] = tmp_psi[:, [i, piv_index]]
             else:

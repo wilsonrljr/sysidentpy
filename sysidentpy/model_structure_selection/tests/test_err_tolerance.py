@@ -66,6 +66,7 @@ def test_unreached_threshold_preserves_selection(selector):
     assert_array_equal(models[0].pivv, models[1].pivv)
     assert_array_equal(models[0].theta, models[1].theta)
     assert_array_equal(models[0].err, models[1].err)
+    assert_array_equal(models[0].err[2:], [0.0])
 
 
 def test_sobolev_threshold_keeps_winner_with_augmented_target():
