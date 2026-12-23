@@ -90,6 +90,30 @@ def test_error_reduction_ratio():
     assert_array_equal(model.final_model, model_code)
 
 
+def test_frols_selects_correct_terms_from_zero_initial_conditions():
+    rng = np.random.default_rng(42)
+    x_data = rng.normal(size=(500, 1))
+    x_data[0] = 0
+    y_data = np.zeros_like(x_data)
+    for k in range(1, len(x_data)):
+        y_data[k] = 0.85 * y_data[k - 1] + 0.5 * x_data[k - 1]
+
+    model = FROLS(
+        ylag=2,
+        xlag=1,
+        n_terms=2,
+        order_selection=False,
+        basis_function=Polynomial(degree=1),
+        estimator=LeastSquares(),
+    )
+    model.fit(X=x_data, y=y_data)
+
+    assert_array_equal(model.final_model, [[1001], [2001]])
+    assert_allclose(model.err[:2].sum(), 1.0, rtol=1e-12)
+    assert_allclose(model.theta, [[0.85], [0.5]], rtol=1e-12)
+    assert_allclose(model.predict(X=x_data, y=y_data), y_data, atol=1e-12)
+
+
 def test_fit_with_information_criteria():
     basis_function = Polynomial(degree=2)
     model = FROLS(

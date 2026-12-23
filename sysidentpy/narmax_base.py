@@ -1407,7 +1407,7 @@ class BaseMSS(RegressorDictionary, metaclass=ABCMeta):
 
 
 def house(x: np.ndarray) -> np.ndarray:
-    """Perform a Householder reflection of vector.
+    """Construct a Householder vector that eliminates the tail of x.
 
     Parameters
     ----------
@@ -1418,7 +1418,7 @@ def house(x: np.ndarray) -> np.ndarray:
     Returns
     -------
     v : array-like of shape = number_of_training_samples
-        The reflection of the array x.
+        The Householder vector, or the zero vector if x is zero.
 
     References
     ----------
@@ -1428,19 +1428,17 @@ def house(x: np.ndarray) -> np.ndarray:
 
     """
     xp = get_namespace(x)
-    u = float(_to_numpy(_vector_norm(xp, x)))
-    if u != 0:
-        eps_value = float(np.finfo(np.float64).eps)
-        aux_b = x[0] + xp.sign(x[0]) * u
-        x = x[1:] / (aux_b + eps_value)
-        x = _concat(
-            xp,
-            [
-                _asarray([1.0], xp=xp, dtype=x.dtype, target_device=_device(x)),
-                x,
-            ],
-        )
-    return x
+    if x.shape[0] == 0:
+        return x
+
+    # Scaling bounds the norm without changing the reflector.
+    scale = xp.max(xp.abs(x))
+    x = x / xp.where(scale == 0, xp.ones_like(scale), scale)
+    norm = _vector_norm(xp, x)
+    # Choose the positive sign at zero to avoid a zero leading component.
+    first = x[:1] + xp.where(x[0] < 0, -norm, norm)
+    v = _concat(xp, [first, x[1:]])
+    return v / xp.where(first == 0, xp.ones_like(first), first)
 
 
 def rowhouse(RA: np.ndarray, v: np.ndarray) -> np.ndarray:
@@ -1452,7 +1450,7 @@ def rowhouse(RA: np.ndarray, v: np.ndarray) -> np.ndarray:
         The respective column of the matrix of regressors in each
         iteration of ERR function.
     v : array-like of shape = number_of_training_samples
-        The reflected vector obtained by using the householder reflection.
+        The Householder vector. A zero vector leaves RA unchanged.
 
     Returns
     -------
@@ -1472,7 +1470,8 @@ def rowhouse(RA: np.ndarray, v: np.ndarray) -> np.ndarray:
         RA = xp.reshape(RA, (-1, 1))
 
     v_column = xp.reshape(v, (-1, 1))
-    b = -2 / xp.sum(v * v)
+    squared_norm = xp.sum(v * v)
+    b = -2 / xp.where(squared_norm == 0, xp.ones_like(squared_norm), squared_norm)
     w = b * xp.sum(RA * v_column, axis=0)
     B = RA + v_column * xp.reshape(w, (1, -1))
 
