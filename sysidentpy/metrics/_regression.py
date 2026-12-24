@@ -24,14 +24,15 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
 
-def _check_same_shape(y, yhat):
-    """Reject broadcasting between observations without coercing their values."""
+def _check_regression_inputs(xp, y, yhat):
+    """Reject broadcasting and promote integers before computing errors."""
     y_shape = np.shape(y)
     yhat_shape = np.shape(yhat)
     if y_shape != yhat_shape:
         raise ValueError(
             f"y and yhat must have the same shape. Got {y_shape} and {yhat_shape}."
         )
+    return _as_float_array(xp, y), _as_float_array(xp, yhat)
 
 
 def _safe_variance_score(xp, numerator, denominator):
@@ -50,7 +51,8 @@ def _safe_variance_score(xp, numerator, denominator):
 
 def _as_float_array(xp, values):
     """Promote boolean and integer values before computing regression errors."""
-    values = xp.asarray(values)
+    if not isinstance(values, np.ma.MaskedArray):
+        values = xp.asarray(values)
     if _is_numpy_namespace(xp):
         return (
             values.astype(float, copy=False) if values.dtype.kind in "biu" else values
@@ -108,7 +110,8 @@ def forecast_error(y: NDArray, yhat: NDArray) -> NDArray:
     [0.5, -0.5, 0, -1]
 
     """
-    _check_same_shape(y, yhat)
+    xp = get_namespace(y, yhat)
+    y, yhat = _check_regression_inputs(xp, y, yhat)
     return y - yhat
 
 
@@ -143,8 +146,8 @@ def mean_forecast_error(y: NDArray, yhat: NDArray) -> NDArray:
     -0.25
 
     """
-    _check_same_shape(y, yhat)
     xp = get_namespace(y, yhat)
+    y, yhat = _check_regression_inputs(xp, y, yhat)
     return float(xp.mean(y - yhat))
 
 
@@ -178,8 +181,8 @@ def mean_squared_error(y: NDArray, yhat: NDArray) -> NDArray:
     0.375
 
     """
-    _check_same_shape(y, yhat)
     xp = get_namespace(y, yhat)
+    y, yhat = _check_regression_inputs(xp, y, yhat)
     return float(xp.mean((y - yhat) ** 2))
 
 
@@ -221,10 +224,8 @@ def log_mean_squared_error(y: NDArray, yhat: NDArray) -> float:
     0.0
 
     """
-    _check_same_shape(y, yhat)
     xp = get_namespace(y, yhat)
-    y = _as_float_array(xp, y)
-    yhat = _as_float_array(xp, yhat)
+    y, yhat = _check_regression_inputs(xp, y, yhat)
     if any(length == 0 for length in y.shape):
         raise ValueError("Log MSE requires at least one observation.")
 
@@ -306,6 +307,7 @@ def normalized_root_mean_squared_error(y: NDArray, yhat: NDArray) -> NDArray:
 
     """
     xp = get_namespace(y, yhat)
+    y = _as_float_array(xp, y)
     rmse = root_mean_squared_error(y, yhat)
     normalization_range = float(xp.max(y) - xp.min(y))
     if normalization_range == 0:
@@ -345,8 +347,8 @@ def root_relative_squared_error(y: NDArray, yhat: NDArray) -> NDArray:
     0.206
 
     """
-    _check_same_shape(y, yhat)
     xp = get_namespace(y, yhat)
+    y, yhat = _check_regression_inputs(xp, y, yhat)
     numerator = xp.sum((yhat - y) ** 2)
     denominator = xp.sum((y - xp.mean(y, axis=0)) ** 2)
     denominator_value = float(denominator)
@@ -389,8 +391,8 @@ def mean_absolute_error(y: NDArray, yhat: NDArray) -> NDArray:
     0.5
 
     """
-    _check_same_shape(y, yhat)
     xp = get_namespace(y, yhat)
+    y, yhat = _check_regression_inputs(xp, y, yhat)
     return float(xp.mean(xp.abs(y - yhat)))
 
 
@@ -467,11 +469,9 @@ def mean_absolute_scaled_error(
         )
 
     xp = get_namespace(y, yhat, y_train)
-    y = _as_float_array(xp, y)
-    yhat = _as_float_array(xp, yhat)
+    y, yhat = _check_regression_inputs(xp, y, yhat)
     y_train = _as_float_array(xp, y_train)
 
-    _check_same_shape(y, yhat)
     if y.ndim == 0 or y.shape[0] == 0:
         raise ValueError("y and yhat must contain at least one sample.")
     if y.ndim > 2 or (y.ndim == 2 and y.shape[1] != 1):
@@ -529,13 +529,15 @@ def mean_squared_log_error(y: NDArray, yhat: NDArray) -> NDArray:
 
     """
     xp = get_namespace(y, yhat)
+    y = _as_float_array(xp, y)
+    yhat = _as_float_array(xp, yhat)
     if bool(xp.any(y <= -1)) or bool(xp.any(yhat <= -1)):
         raise ValueError(
             "Mean Squared Logarithmic Error cannot be used when targets "
             "contain values less than or equal to -1."
         )
 
-    return mean_squared_error(xp.log(y + 1), xp.log(yhat + 1))
+    return mean_squared_error(xp.log1p(y), xp.log1p(yhat))
 
 
 def median_absolute_error(y: NDArray, yhat: NDArray) -> NDArray:
@@ -568,8 +570,8 @@ def median_absolute_error(y: NDArray, yhat: NDArray) -> NDArray:
     0.5
 
     """
-    _check_same_shape(y, yhat)
     xp = get_namespace(y, yhat)
+    y, yhat = _check_regression_inputs(xp, y, yhat)
     return float(_median(xp, xp.abs(y - yhat)))
 
 
@@ -604,8 +606,8 @@ def explained_variance_score(y: NDArray, yhat: NDArray) -> NDArray:
     0.957
 
     """
-    _check_same_shape(y, yhat)
     xp = get_namespace(y, yhat)
+    y, yhat = _check_regression_inputs(xp, y, yhat)
     y_diff_avg = xp.mean(y - yhat)
     numerator = xp.mean((y - yhat - y_diff_avg) ** 2)
     y_avg = xp.mean(y)
@@ -648,8 +650,8 @@ def r2_score(y: NDArray, yhat: NDArray) -> NDArray:
     0.948
 
     """
-    _check_same_shape(y, yhat)
     xp = get_namespace(y, yhat)
+    y, yhat = _check_regression_inputs(xp, y, yhat)
     if _is_numpy_namespace(xp):
         numerator = ((y - yhat) ** 2).sum(axis=0, dtype=np.float64)
         denominator = ((y - np.average(y, axis=0)) ** 2).sum(axis=0, dtype=np.float64)
@@ -697,8 +699,8 @@ def symmetric_mean_absolute_percentage_error(y: NDArray, yhat: NDArray) -> NDArr
     57.87
 
     """
-    _check_same_shape(y, yhat)
     xp = get_namespace(y, yhat)
+    y, yhat = _check_regression_inputs(xp, y, yhat)
     n = y.shape[0]
     denominator = xp.abs(y) + xp.abs(yhat)
     nonzero_denominator = denominator != 0

@@ -91,6 +91,48 @@ def test_error_reduction_ratio():
     assert_array_equal(model.final_model, model_code)
 
 
+@pytest.mark.parametrize("backend_name", ["numpy", "array_api_strict", "torch"])
+@pytest.mark.parametrize("dtype", ["uint8", "int64"])
+def test_frols_preserves_error_reduction_with_integer_targets(backend_name, dtype):
+    xp = pytest.importorskip(backend_name)
+    x_data = np.tile([1.0, -1.0], 5).reshape(-1, 1)
+    y_data = np.roll(64 + 32 * x_data, 1, axis=0).astype(dtype)
+    model = FROLS(
+        model_type="NFIR",
+        xlag=1,
+        n_terms=2,
+        order_selection=False,
+        err_tol=0.95,
+        basis_function=Polynomial(degree=1),
+        estimator=LeastSquares(),
+    )
+    with config_context(array_api_dispatch=True):
+        model.fit(X=xp.asarray(x_data), y=xp.asarray(y_data))
+
+    assert_array_equal(model.final_model, [[0], [2001]])
+    xp_assert_allclose(model.theta, xp.asarray([[64.0], [32.0]], dtype=xp.float64))
+    assert float(xp.sum(model.err)) == pytest.approx(1.0, rel=1e-12)
+
+
+@pytest.mark.parametrize("backend_name", ["array_api_strict", "torch"])
+def test_frols_one_step_prediction_promotes_integer_targets(backend_name):
+    xp = pytest.importorskip(backend_name)
+    y = xp.asarray([[200], [100]] * 3, dtype=xp.int16)
+    model = FROLS(
+        model_type="NAR",
+        ylag=1,
+        n_terms=2,
+        order_selection=False,
+        basis_function=Polynomial(degree=2, include_bias=False),
+        estimator=LeastSquares(),
+    )
+    with config_context(array_api_dispatch=True):
+        model.fit(y=y)
+        yhat = model.predict(y=y, steps_ahead=1)
+
+    xp_assert_allclose(yhat, xp.asarray(y, dtype=yhat.dtype), rtol=1e-5)
+
+
 def test_frols_selects_correct_terms_from_zero_initial_conditions():
     rng = np.random.default_rng(42)
     x_data = rng.normal(size=(500, 1))
