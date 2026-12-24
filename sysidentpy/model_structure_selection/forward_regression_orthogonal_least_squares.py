@@ -178,6 +178,7 @@ class FROLS(OFRBase):
         self.order_selection = order_selection
         self.ylag = ylag
         self.xlag = xlag
+        self.model_type = model_type
         self.max_lag = self._get_max_lag()
         self.info_criteria = info_criteria
         self.apress_lambda = apress_lambda
@@ -186,7 +187,6 @@ class FROLS(OFRBase):
         self.n_terms = n_terms
         self.estimator = estimator
         self.elag = elag
-        self.model_type = model_type
         self.basis_function = basis_function
         self.eps = eps
         if isinstance(self.estimator, RidgeRegression):

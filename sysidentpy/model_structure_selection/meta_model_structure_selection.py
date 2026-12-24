@@ -21,7 +21,7 @@ from ..utils.check_arrays import (
     check_random_state,
     check_x_y,
 )
-from ..utils.lags import get_max_lag_from_model_code, get_max_xlag, get_max_ylag
+from ..utils.lags import _get_max_lag, get_max_lag_from_model_code
 from ..utils.narmax_tools import train_test_split
 
 from ..parameter_estimation.estimators import (
@@ -344,7 +344,7 @@ class MetaMSS(SimulateNARMAX, BPSOGSA):
 
         search_xlag = deepcopy(getattr(self, "_search_xlag", self.xlag))
         search_ylag = deepcopy(getattr(self, "_search_ylag", self.ylag))
-        search_space_max_lag = max(get_max_xlag(search_xlag), get_max_ylag(search_ylag))
+        search_space_max_lag = _get_max_lag(search_xlag, search_ylag, self.model_type)
         x_train, x_test, y_train, y_test = train_test_split(
             X, y, test_size=self.test_size
         )

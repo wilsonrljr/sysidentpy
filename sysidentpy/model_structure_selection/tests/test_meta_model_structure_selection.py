@@ -728,11 +728,16 @@ def test_evaluate_skips_ols_t_test_for_non_ols_estimator(monkeypatch):
     assert fitness == [1.0]
 
 
-def test_fit_accepts_validation_set_not_longer_than_search_lag(monkeypatch):
+@pytest.mark.parametrize(
+    ("model_type", "xlag", "ylag"), [("NAR", 20, 5), ("NFIR", 5, 20)]
+)
+def test_fit_accepts_validation_set_not_longer_than_search_lag(
+    monkeypatch, model_type, xlag, ylag
+):
     model = MetaMSS(
-        ylag=5,
-        xlag=1,
-        model_type="NAR",
+        ylag=ylag,
+        xlag=xlag,
+        model_type=model_type,
         maxiter=1,
         n_agents=2,
         random_state=0,
@@ -752,8 +757,9 @@ def test_fit_accepts_validation_set_not_longer_than_search_lag(monkeypatch):
 
     monkeypatch.setattr(model, "simulate", fake_simulate)
 
-    model.fit(y=y)
+    model.fit(X=y if model_type == "NFIR" else None, y=y)
 
+    assert model._search_space_max_lag == 5
     assert model.final_model is not None
 
 

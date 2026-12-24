@@ -369,19 +369,27 @@ def test_count_model_regressors_neural_polynomial_without_bias_is_not_decremente
     assert neural_features == total_features
 
 
-def test_count_model_regressors_passes_model_configuration_to_basis():
+@pytest.mark.parametrize(
+    ("model_type", "xlag", "ylag", "max_lag"),
+    [("NARMAX", 4, 2, 4), ("NAR", 4, 2, 2), ("NFIR", 2, 4, 2)],
+)
+def test_count_model_regressors_passes_model_configuration_to_basis(
+    model_type, xlag, ylag, max_lag
+):
     basis_function = _RecordingBasis()
     n_features = count_model_regressors(
         x=np.arange(20.0).reshape(-1, 1),
         y=np.arange(20.0).reshape(-1, 1),
-        xlag=4,
-        ylag=2,
-        model_type="NARMAX",
+        xlag=xlag,
+        ylag=ylag,
+        model_type=model_type,
         basis_function=basis_function,
     )
 
+    expected = (max_lag + 1, max_lag, ylag, xlag, model_type, None)
     assert n_features == 4
-    assert basis_function.fit_args == (5, 4, 2, 4, "NARMAX", None)
+    assert basis_function.fit_args == expected
+    assert isinstance(basis_function.fit_args[1], int)
 
 
 def test_create_lagged_x_handles_lag_larger_than_series():

@@ -13,12 +13,7 @@ from sysidentpy._lib._array_api import (
     get_namespace,
 )
 from sysidentpy.basis_function import Polynomial
-from sysidentpy.utils.lags import (
-    _process_xlag,
-    _process_ylag,
-    get_max_xlag,
-    get_max_ylag,
-)
+from sysidentpy.utils.lags import _get_max_lag, _process_xlag, _process_ylag
 
 
 def _ensure_2d_array(data, xp):
@@ -492,12 +487,7 @@ def count_model_regressors(
         The number of regressors/features after transformation.
     """
     data = build_lagged_matrix(x, y, xlag, ylag, model_type)
-    if model_type == "NARMAX":
-        max_lag = max(get_max_xlag(xlag), get_max_ylag(ylag))
-    elif model_type == "NFIR":
-        max_lag = get_max_xlag(xlag)
-    else:
-        max_lag = get_max_ylag(ylag)
+    max_lag = _get_max_lag(xlag, ylag, model_type)
 
     probe = data[: max_lag + 1, :]
     n_features = basis_function.fit(
