@@ -143,7 +143,7 @@ class RegressorDictionary:
         if isinstance(self.ylag, list):
             # create only the lags passed from list
             y_vec = []
-            y_vec.extend([lag + 1000 for lag in self.ylag])
+            y_vec.extend([index(lag) + 1000 for lag in self.ylag])
             return np.array(y_vec)
 
         # create a range of lags if passed a int value
@@ -161,7 +161,7 @@ class RegressorDictionary:
         if isinstance(self.xlag, list):
             # create only the lags passed from list
             x_vec_tmp = []
-            x_vec_tmp.extend([lag + 2000 for lag in self.xlag])
+            x_vec_tmp.extend([index(lag) + 2000 for lag in self.xlag])
             return np.array(x_vec_tmp)
 
         # create a range of lags if passed a int value
@@ -187,7 +187,7 @@ class RegressorDictionary:
         for i in range(n_inputs):
             if isinstance(self.xlag[i], list):
                 # create 200n, 300n,..., 400n to describe each input
-                x_vec_tmp.extend([lag + 2000 + i * 1000 for lag in self.xlag[i]])
+                x_vec_tmp.extend([index(lag) + 2000 + i * 1000 for lag in self.xlag[i]])
             elif isinstance(self.xlag[i], int) and n_inputs > 1:
                 x_vec_tmp.extend(
                     [np.arange(2001 + i * 1000, 2001 + i * 1000 + self.xlag[i])]
