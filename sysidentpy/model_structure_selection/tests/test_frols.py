@@ -114,6 +114,56 @@ def test_frols_selects_correct_terms_from_zero_initial_conditions():
     assert_allclose(model.predict(X=x_data, y=y_data), y_data, atol=1e-12)
 
 
+def test_frols_predicts_with_unequal_input_lag_lists():
+    rng = np.random.default_rng(42)
+    x_data = rng.normal(size=(360, 2))
+    y_data = np.zeros((360, 1))
+    for k in range(5, len(x_data)):
+        y_data[k, 0] = (
+            0.4 * y_data[k - 1, 0] + 0.8 * x_data[k - 5, 0] - 0.3 * x_data[k - 2, 1]
+        )
+
+    model = FROLS(
+        ylag=1,
+        xlag=[[1, 5], [2]],
+        n_terms=3,
+        order_selection=False,
+        basis_function=Polynomial(degree=1),
+        estimator=LeastSquares(),
+    )
+    model.fit(X=x_data[:240], y=y_data[:240])
+
+    assert model.max_lag == 5
+    assert_array_equal(model.final_model, [[2005], [1001], [3002]])
+    assert_allclose(model.theta, [[0.8], [0.4], [-0.3]], rtol=1e-12)
+
+    x_valid, y_valid = x_data[240:], y_data[240:]
+    for steps_ahead in (1, 3, None):
+        y_initial = y_valid[:5] if steps_ahead is None else y_valid
+        yhat = model.predict(X=x_valid, y=y_initial, steps_ahead=steps_ahead)
+        assert_array_equal(yhat[:5], y_valid[:5])
+        assert_allclose(yhat[5:], y_valid[5:], rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("dtype", [np.uint16, np.uint32])
+def test_frols_predicts_last_partial_block_with_unsigned_lags(dtype):
+    x_data = np.random.default_rng(42).normal(size=(30, 1))
+    y_data = np.zeros_like(x_data)
+    y_data[5:] = 0.8 * x_data[:-5]
+    model = FROLS(
+        ylag=1,
+        xlag=[dtype(1), dtype(5)],
+        n_terms=1,
+        order_selection=False,
+        basis_function=Polynomial(degree=1),
+        estimator=LeastSquares(),
+    )
+    model.fit(X=x_data, y=y_data)
+
+    yhat = model.predict(X=x_data, y=y_data, steps_ahead=3)
+    assert_allclose(yhat, y_data, rtol=1e-12, atol=1e-12)
+
+
 def test_fit_with_information_criteria():
     basis_function = Polynomial(degree=2)
     model = FROLS(

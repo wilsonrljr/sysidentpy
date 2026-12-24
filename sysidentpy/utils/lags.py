@@ -25,28 +25,24 @@ def get_max_ylag(ylag: int = 1):
     return ny
 
 
-def get_max_xlag(xlag: int = 1):
-    """Get maximum value from various xlag structures.
+def get_max_xlag(xlag: int | list | tuple | np.ndarray = 1):
+    """Get the maximum lag across all inputs.
 
     Parameters
     ----------
-    xlag : int, list of int, or nested list of int
-        Input that can be a single integer, a list, or a nested list.
+    xlag : int, list, tuple or ndarray
+        Input lags, optionally grouped by input.
 
     Returns
     -------
     int
         Maximum value found.
     """
-    if isinstance(xlag, int):  # Case 1: Single integer
+    if isinstance(xlag, (int, np.integer)):
         return xlag
 
-    if isinstance(xlag, list):
-        # Case 2: Flat list of integers
-        if all(isinstance(i, int) for i in xlag):
-            return max(xlag)
-        # Case 3: Nested list
-        return max(chain.from_iterable(xlag))
+    if isinstance(xlag, (list, tuple, np.ndarray)):
+        return max(lag if np.isscalar(lag) else max(lag) for lag in xlag)
 
     raise ValueError("Unsupported data type for xlag")
 
