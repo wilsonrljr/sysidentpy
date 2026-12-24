@@ -1,9 +1,8 @@
-import pickle
-
 import numpy as np
 import pytest
 
 from sysidentpy.basis_function import Bilinear
+from sysidentpy.utils.save_load import load_model, save_model
 
 
 def test_bilinear_init():
@@ -64,12 +63,15 @@ def test_bilinear_explicit_input_lags_preserve_column_order(degree):
     np.testing.assert_array_equal(actual, expected)
 
 
-def test_bilinear_saved_basis_preserves_lag_layout():
+def test_bilinear_saved_basis_preserves_lag_layout(tmp_path):
     data = np.array([[1.0, 2.0, 3.0, 5.0]])
     basis = Bilinear()
     legacy = Bilinear()
     del legacy._use_lag_counts
-    restored, restored_legacy = pickle.loads(pickle.dumps((basis, legacy)))
+
+    file_name = str(tmp_path / "bilinear.syspy")
+    save_model(model=(basis, legacy), file_name=file_name)
+    restored, restored_legacy = load_model(file_name=file_name)
 
     expected = basis.fit(data, max_lag=0, ylag=[1, 3])
     actual = restored.transform(data, max_lag=0, ylag=[1, 3])
