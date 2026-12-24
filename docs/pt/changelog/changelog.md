@@ -9,6 +9,11 @@ title: Histórico de Alterações
 
 ### MUDANÇAS
 
+#### Seleção de Estrutura de Modelo
+
+- Com `err_tol`, `FROLS`, `UOFR` e `MERR` agora respeitam o limite solicitado de termos em ajustes consecutivos. A seleção automática compara apenas as ordens avaliadas até atingir o limiar. A curva `info_values` pode ter menos pontos que `n_info_values`. O cálculo direto do ERR deixa de alterar `n_terms`.
+- **Quebra de compatibilidade para modelos salvos.** Modelos `FROLS`, `UOFR`, `MERR`, `OSF`, `OIF` e `OOS` (`O2S`) já ajustados continuam disponíveis para predição. Para chamar `fit()` novamente com `err_tol` ativo, crie uma nova instância com a configuração original. Modelos salvos antes da v0.9.3 não guardam o valor solicitado de `n_terms` separadamente da ordem selecionada.
+
 #### Funções de Base
 
 - Corrigido um erro na base `Bilinear` que podia excluir regressores válidos ou incluir termos indevidos com atrasos explícitos ou esparsos em modelos SISO e MISO. Em modelos `NFIR`, a base agora ignora `ylag` ao gerar os termos candidatos. Modelos salvos anteriormente mantêm a ordem original das colunas. Para aplicar a correção ao reajustar um modelo, use uma nova instância de `Bilinear`.

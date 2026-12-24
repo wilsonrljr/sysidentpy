@@ -140,17 +140,21 @@ class UOFR(OFRBase):
         The maximum lag of the input.
     elag : int, default=2
         The maximum lag of the residues regressors.
-    order_selection: bool, default=False
-        Whether to use information criteria for order selection.
+    order_selection : bool, default=True
+        Compute information criteria and use them to select the model order
+        when ``n_terms`` is None.
     info_criteria : str, default="aic"
         The information criteria method to be used.
     n_terms : int, default=None
-        The number of the model terms to be selected.
-        Note that n_terms overwrite the information criteria
-        values.
-    n_info_values : int, default=10
-        The number of iterations of the information
-        criteria method.
+        Requested number of terms. Required when ``order_selection=False``.
+        With ``err_tol``, this is an upper limit. After fitting, ``n_terms``
+        reports the number of selected terms.
+    n_info_values : int, default=15
+        Maximum number of model orders to evaluate.
+    err_tol : float, default=None
+        Stop when the cumulative ERR reaches or exceeds this threshold.
+        The term that reaches it is included. Automatic order selection
+        can choose a smaller model from the evaluated orders.
     estimator : str, default="least_squares"
         The parameter estimation method.
     model_type: str, default="NARMAX"
@@ -842,7 +846,6 @@ class UOFR(OFRBase):
             piv[[max_err_idx, step_idx]] = piv[[step_idx, max_err_idx]]
 
             if (self.err_tol is not None) and (err.cumsum()[step_idx] >= self.err_tol):
-                self.n_terms = step_idx + 1
                 process_term_number = step_idx + 1
                 break
 
@@ -906,10 +909,9 @@ class UOFR(OFRBase):
             The estimated parameters of the model.
         err : array-like of shape = number_of_model_elements
             The respective ERR calculated for each regressor.
-        info_values : array-like of shape = n_regressor
-            Vector with values of akaike's information criterion
-            for models with N terms (where N is the
-            vector position + 1).
+        info_values : array-like of shape (n_evaluated_orders,)
+            Criterion values for the evaluated orders. Early stopping can
+            return fewer than ``n_info_values`` values.
 
         """
         if y is not None:

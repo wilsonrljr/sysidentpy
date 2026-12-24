@@ -403,7 +403,7 @@ def test_sobolev_error_reduction_ratio_respects_err_tol():
         y_sample,
         process_term_number=2,
     )
-    assert model.n_terms == 1
+    assert model.n_terms is None
     assert len(piv) == 1
     assert psi_ortho.shape[1] == 1
 

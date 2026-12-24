@@ -92,7 +92,7 @@ r = pd.DataFrame(
 print(r)
 plot_results(y=y_test, yhat=yhat, n=1000)
 
-xaxis = np.arange(1, model.n_info_values + 1)
+xaxis = np.arange(1, len(model.info_values) + 1)
 plt.plot(xaxis, model.info_values)
 plt.xlabel("n_terms")
 plt.ylabel("Information Criteria")
@@ -182,7 +182,7 @@ r = pd.DataFrame(
 print(r)
 plot_results(y=y_test, yhat=yhat, n=1000)
 
-xaxis = np.arange(1, model.n_info_values + 1)
+xaxis = np.arange(1, len(model.info_values) + 1)
 plt.plot(xaxis, model.info_values)
 plt.xlabel("n_terms")
 plt.ylabel("Information Criteria")
@@ -273,7 +273,7 @@ r = pd.DataFrame(
 print(r)
 plot_results(y=y_test, yhat=yhat, n=1000)
 
-xaxis = np.arange(1, model.n_info_values + 1)
+xaxis = np.arange(1, len(model.info_values) + 1)
 plt.plot(xaxis, model.info_values)
 plt.xlabel("n_terms")
 plt.ylabel("Information Criteria")
@@ -359,7 +359,7 @@ r = pd.DataFrame(
 print(r)
 plot_results(y=y_test, yhat=yhat, n=1000)
 
-xaxis = np.arange(1, model.n_info_values + 1)
+xaxis = np.arange(1, len(model.info_values) + 1)
 plt.plot(xaxis, model.info_values)
 plt.xlabel("n_terms")
 plt.ylabel("Information Criteria")
@@ -444,7 +444,7 @@ r = pd.DataFrame(
 )
 print(r)
 
-xaxis = np.arange(1, model.n_info_values + 1)
+xaxis = np.arange(1, len(model.info_values) + 1)
 plt.plot(xaxis, model.info_values)
 plt.xlabel("n_terms")
 plt.ylabel("Information Criteria")

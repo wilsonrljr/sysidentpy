@@ -2327,7 +2327,12 @@ onde os valores na coluna "Training time" correspondem aos apresentados como mé
 
 ### Resultados
 
-Começaremos (como fizemos em todos os outros estudos de caso) com uma configuração básica do FROLS usando uma função de base polinomial com grau igual a 2. O `xlag` e `ylag` são definidos como $7$ neste primeiro exemplo. Como o dataset é consideravelmente grande, começaremos com `n_info_values=40`. Como estamos lidando com um grande dataset de treinamento, usaremos o `err_tol` em vez de critérios de informação para ter um desempenho mais rápido. Também definiremos `n_terms=40`, o que significa que a busca parará se o `err_tol` for atingido ou 40 regressores forem testados no algoritmo `ERR`. Embora esta abordagem possa resultar em um modelo sub-ótimo, é um ponto de partida razoável para nossa primeira tentativa. Existem três experimentos diferentes: multisine, arrow (full) e arrow (no extrapolation).
+Começamos com uma base polinomial de grau 2 e definimos `xlag=7` e `ylag=7`.
+Com `order_selection=False`, o FROLS não calcula os critérios de informação.
+A seleção termina quando o ERR acumulado atinge `0.999` ou quando o modelo
+atinge o limite de 40 termos (`n_terms=40`), o que ocorrer primeiro.
+Avaliamos o modelo nos conjuntos de teste multisine, arrow completo e arrow
+sem extrapolação.
 
 
 ```python

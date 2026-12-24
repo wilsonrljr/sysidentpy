@@ -381,16 +381,18 @@ Assim, neste caso, ao somarmos os valores de ERR dos dois primeiros vetores orto
 
 > Essa é a ideia do algoritmo FROLS. Calculamos o ERR, escolhemos o vetor com maior ERR como o primeiro vetor ortogonal, ortogonalizamos todos os demais vetores em relação a ele, calculamos o ERR de cada um deles, escolhemos novamente aquele com maior ERR e repetimos o processo até que algum critério de parada seja satisfeito.
 
-No SysIdentPy, temos dois hiperparâmetros chamados `n_terms` e `err_tol`. Ambos podem ser usados para interromper as iterações. O primeiro faz com que o algoritmo selecione até `n_terms` regressores. O segundo interrompe o processo quando $\sum ERR_i > err_{tol}$. Se ambos forem definidos, o algoritmo pára quando qualquer uma das condições for satisfeita.
+Quando você define `n_terms` e `err_tol`, o FROLS para ao selecionar a quantidade solicitada de termos ou assim que $\sum_i ERR_i \geq \mathrm{err\_tol}$, o que ocorrer primeiro. O modelo inclui o regressor que atinge o limiar.
+
+Com `order_selection=True`, o FROLS avalia até `n_info_values` ordens de modelo. A curva termina quando o ERR acumulado atinge `err_tol`. Se você omitir `n_terms`, o critério de informação pode selecionar um modelo menor. Se você definir `n_terms`, a curva serve apenas para análise. Após o ajuste, `model.n_terms` indica a quantidade de termos selecionados.
 
 ```python
 model = FROLS(
-        n_terms=50,
-        ylag=7,
-        xlag=7,
-        basis_function=basis_function,
-        err_tol=0.98
-    )
+    n_terms=50,
+    ylag=7,
+    xlag=7,
+    basis_function=basis_function,
+    err_tol=0.98
+)
 ```
 
 O SysIdentPy aplica o método de Golub‑Householder para a decomposição ortogonal. Uma discussão mais detalhada sobre Householder e procedimentos de ortogonalização em geral pode ser encontrada em [Chen, S. and Billings, S. A. and Luo, W.](https://www.tandfonline.com/doi/abs/10.1080/00207178908953472)
@@ -400,18 +402,22 @@ O SysIdentPy aplica o método de Golub‑Householder para a decomposição ortog
 Um exemplo usando dados reais será apresentado utilizando o SysIdentPy. Neste exemplo, construiremos modelos lineares e não lineares para descrever o comportamento de um motor de corrente contínua operando como gerador. Detalhes do experimento usado para gerar esses dados podem ser encontrados no artigo (em português) [IDENTIFICAÇÃO DE UM MOTOR/GERADOR CC POR MEIO DE MODELOS POLINOMIAIS AUTORREGRESSIVOS E REDES NEURAIS ARTIFICIAIS](https://www.researchgate.net/publication/320418710_Identificacao_de_um_motorgerador_CC_por_meio_de_modelos_polinomiais_autorregressivos_e_redes_neurais_artificiais)
 
 ```python
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sysidentpy.model_structure_selection import FROLS
+from sysidentpy.model_structure_selection import FROLS, UOFR
 from sysidentpy.basis_function import Polynomial
 from sysidentpy.parameter_estimation import LeastSquares
 from sysidentpy.utils.display_results import results
 from sysidentpy.utils.plotting import plot_results
 
-df1 = pd.read_csv("examples/datasets/x_cc.csv")
-df2 = pd.read_csv("examples/datasets/y_cc.csv")
+data_url = (
+    "https://raw.githubusercontent.com/wilsonrljr/sysidentpy-data/"
+    "4085901293ba5ed5674bb2911ef4d1fa20f3438d/datasets/generator/"
+)
+df1 = pd.read_csv(f"{data_url}x_cc.csv", header=None)
+df2 = pd.read_csv(f"{data_url}y_cc.csv", header=None)
 
-# checking the ouput
 df2[5000:80000].plot(figsize=(10, 4))
 ```
 
@@ -428,18 +434,18 @@ y_train, y_valid = np.split(df2.iloc[::500].values, 2)
 
 Neste caso, construiremos um modelo NARX. No SysIdentPy, isso significa definir `unbiased=False` na classe `LeastSquares`. Usaremos uma função base `Polynomial` e definiremos o atraso máximo tanto para a entrada quanto para a saída como 2. Essa configuração resulta em 15 termos na matriz de informação; portanto, definiremos `n_terms=15`. Essa especificação é necessária porque, neste exemplo, `order_selection=False`. Discutiremos `order_selection` com mais detalhes na seção de Critérios de Informação.
 
-> No SysIdentPy, `order_selection` é `True` por padrão. Quando `order_selection=False`, o usuário deve informar um valor para `n_terms`, pois esse hiperparâmetro é opcional e o valor padrão é `None`. Se definirmos `n_terms=5`, por exemplo, o FROLS irá parar após selecionar os primeiros 5 regressores. Não queremos isso neste caso, pois desejamos que o FROLS pare apenas quando `e_tol` for atingido.
+> Com `order_selection=False`, é necessário definir `n_terms`. O limite de 15 permite que o FROLS considere todos os candidatos, a menos que o ERR acumulado atinja `err_tol` antes.
 
 ```python
 basis_function = Polynomial(degree=2)
 
 model = FROLS(
-	order_selection=False,
+    order_selection=False,
     ylag=2,
     xlag=2,
     estimator=LeastSquares(unbiased=False),
     basis_function=basis_function,
-    e_tol=0.9999
+    err_tol=0.9999,
     n_terms=15
 )
 ```
@@ -472,19 +478,22 @@ print(r)
 
 | Regressors     | Parameters  | ERR            |
 | -------------- | ----------- | -------------- |
-| y(k-1)         | 1.0998E+00  | 9.86000384E-01 |
-| x1(k-1)^2      | 1.0165E+02  | 7.94805130E-03 |
-| y(k-2)^2       | -1.9786E-05 | 2.50905908E-03 |
-| x1(k-1)y(k-1)  | -1.2138E-01 | 1.43301039E-03 |
-| y(k-2)         | -3.2621E-01 | 1.02781443E-03 |
-| x1(k-1)y(k-2)  | 5.3596E-02  | 5.35200312E-04 |
-| x1(k-2)        | 3.4655E+02  | 2.79648078E-04 |
-| x1(k-2)y(k-1)  | -5.1647E-02 | 1.12211942E-04 |
-| x1(k-2)x1(k-1) | -8.2162E+00 | 4.54743448E-05 |
-| y(k-2)y(k-1)   | 4.0961E-05  | 3.25346101E-05 |
->Table 1
+| y(k-1)         | 1.3144E+00  | 9.86036687E-01 |
+| x1(k-1)^2      | 1.0122E+02  | 7.90084378E-03 |
+| y(k-2)^2       | 1.2585E-05  | 2.51855958E-03 |
+| x1(k-1)y(k-1)  | -1.2506E-01 | 1.42280451E-03 |
+| y(k-2)         | -4.9607E-01 | 1.02955727E-03 |
+| x1(k-1)y(k-2)  | 5.7292E-02  | 5.34781581E-04 |
+| x1(k-2)^2      | 6.9221E+01  | 2.85869432E-04 |
+| x1(k-2)y(k-1)  | -8.7534E-02 | 1.14890760E-04 |
+| x1(k-2)x1(k-1) | -7.6785E+00 | 4.63473413E-05 |
+| x1(k-2)y(k-2)  | 3.7917E-02  | 3.28517969E-05 |
 
-A tabela acima mostra que 10 regressores (de um total de 15 disponíveis) foram suficientes para atingir o `e_tol` definido, com a soma dos ERR para os regressores selecionados igual a $0.99992$.
+> Tabela 1
+
+A entrada assume apenas os valores 0 e 5. Por isso, $x^2 = 5x$ em cada atraso. O estimador pode emitir um aviso de dependência linear ao avaliar as 15 ordens. Dependendo do arredondamento, o algoritmo pode selecionar $x$ ou $x^2$ no mesmo atraso, com o coeficiente ajustado à escala do regressor.
+
+A tabela acima mostra que 10 regressores (de um total de 15 disponíveis) foram suficientes para atingir o `err_tol` definido, com a soma dos ERR para os regressores selecionados igual a $0.99992$.
 
 Em seguida, vamos avaliar o desempenho do modelo usando os dados de validação. De forma análoga ao método `fit`, o SysIdentPy oferece o método `predict`. Para obter os valores previstos e plotar os resultados, basta fazer o seguinte:
 
@@ -527,9 +536,9 @@ $$
 
 Para usar qualquer critério de informação no SysIdentPy, defina `order_selection=True` (como mencionado, esse já é o valor padrão). Além de `order_selection`, você pode definir quantos regressores deseja avaliar antes de interromper o algoritmo por meio do hiperparâmetro `n_info_values`. O valor padrão é $15$, mas o usuário deve aumentá‑lo de acordo com o número de regressores disponíveis, dado por `ylag`, `xlag` e o grau da função base.
 
-> O uso de critérios de informação pode ser computacionalmente custoso, dependendo do número de regressores avaliados e da quantidade de amostras. Para calcular o critério, o algoritmo ERR é executado `n` vezes, onde `n` é o valor definido em `n_info_values`. Certifique‑se de entender bem o funcionamento do método antes de decidir se realmente precisa utilizá‑lo.
+> Avaliar muitas ordens pode ser custoso porque o FROLS repete a busca para cada ordem. Com `err_tol`, a curva pode ter menos de `n_info_values` pontos. Use `len(model.info_values)` para traçar o gráfico.
 
-Executando o mesmo exemplo, mas agora usando o critério de informação BIC para selecionar a ordem do modelo, temos:
+Agora vamos usar o BIC para selecionar a ordem do modelo do gerador, sem definir `n_terms` ou `err_tol`.
 
 ```python
 model = FROLS(
@@ -557,36 +566,37 @@ r = pd.DataFrame(
 print(r)
 ```
 
-| Regressors       | Parameters  | ERR           |
-|------------------|-------------|---------------|
-| y(k-1)           | 1.3666E+00  | 9.86000384E-01|
-| x1(k-1)^2        | 1.0500E+02  | 7.94805130E-03|
-| y(k-2)^2         | -5.8577E-05 | 2.50905908E-03|
-| x1(k-1)y(k-1)    | -1.2427E-01 | 1.43301039E-03|
-| y(k-2)           | -5.1414E-01 | 1.02781443E-03|
-| x1(k-1)y(k-2)    | 5.3001E-02  | 5.35200312E-04|
-| x1(k-2)          | 3.1144E+02  | 2.79648078E-04|
-| x1(k-2)y(k-1)    | -4.8013E-02 | 1.12211942E-04|
-| x1(k-2)x1(k-1)   | -8.0561E+00 | 4.54743448E-05|
-| x1(k-2)y(k-2)    | 4.1381E-03  | 3.25346101E-05|
-| 1                | -5.6653E+01 | 7.54107553E-06|
-| y(k-2)y(k-1)     | 1.5679E-04  | 3.52002717E-06|
-| y(k-1)^2         | -9.0164E-05 | 6.17373260E-06|
->Table 2
+| Regressors     | Parameters  | ERR            |
+| -------------- | ----------- | -------------- |
+| y(k-1)         | 1.3670E+00  | 9.86036687E-01 |
+| x1(k-1)^2      | 1.0473E+02  | 7.90084378E-03 |
+| y(k-2)^2       | -5.8711E-05 | 2.51855958E-03 |
+| x1(k-1)y(k-1)  | -1.2396E-01 | 1.42280451E-03 |
+| y(k-2)         | -5.1439E-01 | 1.02955727E-03 |
+| x1(k-1)y(k-2)  | 5.2904E-02  | 5.34781581E-04 |
+| x1(k-2)^2      | 6.2545E+01  | 2.85869432E-04 |
+| x1(k-2)y(k-1)  | -4.8298E-02 | 1.14890760E-04 |
+| x1(k-2)x1(k-1) | -8.1094E+00 | 4.63473413E-05 |
+| x1(k-2)y(k-2)  | 4.2635E-03  | 3.28517969E-05 |
+| 1              | -5.6405E+01 | 7.50226622E-06 |
+| y(k-2)y(k-1)   | 1.5708E-04  | 3.51673363E-06 |
+| y(k-1)^2       | -9.0356E-05 | 6.21097577E-06 |
 
-Nesse caso, em vez de 8 regressores, o modelo final possui 13 termos.
+> Tabela 2
 
-Atualmente, o número de regressores é determinado identificando o índice da última posição em que a diferença entre o valor atual do critério e o valor anterior é menor que 0. Para inspecionar esses valores, você pode utilizar a abordagem a seguir:
+Com o BIC, o FROLS selecionou 13 termos. No ajuste anterior, com `err_tol=0.9999`, selecionou 10.
+
+Com o BIC, o FROLS seleciona a ordem imediatamente anterior ao primeiro aumento do critério. Se o critério nunca aumentar, o FROLS seleciona a última ordem avaliada. O código a seguir mostra a curva.
 
 ```python
-xaxis = np.arange(1, model.n_info_values + 1)
+xaxis = np.arange(1, len(model.info_values) + 1)
 plt.plot(xaxis, model.info_values)
 plt.xlabel("n_terms")
 plt.ylabel("Information Criteria")
 ```
 
 ![](https://github.com/wilsonrljr/sysidentpy-data/blob/4085901293ba5ed5674bb2911ef4d1fa20f3438d/book/assets/dc_generator_aic_c4.png?raw=true)
-> Figura 4. O gráfico mostra os valores do critério de informação (BIC) em função do número de termos incluídos no modelo. O processo de seleção de modelo, com base no BIC, adiciona regresssores iterativamente até que o BIC atinja um mínimo, indicando o balanço ótimo entre complexidade e ajuste. O ponto em que o valor de BIC deixa de diminuir define o número ótimo de termos, resultando em um modelo final com 13 termos.
+> Figura 4. O BIC diminui até a ordem 13 e aumenta na ordem 14. O FROLS seleciona 13 termos.
 
 A predição do modelo neste caso é mostrada na Figura 5.
 
@@ -598,6 +608,34 @@ plot_results(y=y_valid, yhat=yhat, n=100)
 
 ![](https://github.com/wilsonrljr/sysidentpy-data/blob/4085901293ba5ed5674bb2911ef4d1fa20f3438d/book/assets/dc_generator_bic_c4.png?raw=true)
 > Figura 5. Simulação em regime livre (ou previsão em passos infinitos à frente) do modelo ajustado utilizando o BIC.
+
+### Como limitar o número de termos e analisar a curva do AIC
+
+Suponha que queiramos limitar o modelo do gerador a cinco termos e também analisar a curva do AIC. Com os mesmos dados de treinamento, definimos `n_terms=5` e mantemos `order_selection=True`. O ajuste termina ao selecionar cinco termos ou quando o ERR acumulado atinge `0.999`, o que ocorrer primeiro.
+
+```python
+for selector in (FROLS, UOFR):
+    limited = selector(
+        xlag=2,
+        ylag=2,
+        basis_function=Polynomial(degree=2),
+        estimator=LeastSquares(),
+        n_terms=5,
+        err_tol=0.999,
+        order_selection=True,
+        info_criteria="aic",
+        n_info_values=15,
+    )
+    limited.fit(X=x_train, y=y_train)
+    print(selector.__name__, limited.n_terms, len(limited.info_values))
+```
+
+| Algoritmo | Termos selecionados (`n_terms`) | Ordens avaliadas (`len(info_values)`) |
+| --- | ---: | ---: |
+| FROLS | 5 | 6 |
+| UOFR | 5 | 9 |
+
+Os dois modelos atingem o limite de cinco termos antes de alcançar o limiar de ERR. O cálculo do AIC avalia até 15 ordens, independentemente desse limite. A avaliação termina na primeira ordem que atinge o limiar, a sexta no FROLS e a nona no UOFR. Como definimos `n_terms`, a curva do AIC não altera a ordem do modelo ajustado.
 
 ### Visão geral dos métodos de Critério de Informação
 
@@ -670,7 +708,7 @@ r = pd.DataFrame(
 
 print(r)
 
-xaxis = np.arange(1, model.n_info_values + 1)
+xaxis = np.arange(1, len(model.info_values) + 1)
 plt.plot(xaxis, model.info_values)
 plt.xlabel("n_terms")
 plt.ylabel("Information Criteria")
@@ -730,7 +768,7 @@ r = pd.DataFrame(
 print(r)
 plot_results(y=y_valid, yhat=yhat, n=1000)
 
-xaxis = np.arange(1, model.n_info_values + 1)
+xaxis = np.arange(1, len(model.info_values) + 1)
 plt.plot(xaxis, model.info_values)
 plt.xlabel("n_terms")
 plt.ylabel("Information Criteria")
@@ -786,7 +824,7 @@ r = pd.DataFrame(
 print(r)
 plot_results(y=y_valid, yhat=yhat, n=1000)
 
-xaxis = np.arange(1, model.n_info_values + 1)
+xaxis = np.arange(1, len(model.info_values) + 1)
 plt.plot(xaxis, model.info_values)
 plt.xlabel("n_terms")
 plt.ylabel("Information Criteria")
@@ -835,7 +873,7 @@ r = pd.DataFrame(
 print(r)
 plot_results(y=y_valid, yhat=yhat, n=1000)
 
-xaxis = np.arange(1, model.n_info_values + 1)
+xaxis = np.arange(1, len(model.info_values) + 1)
 plt.plot(xaxis, model.info_values)
 plt.xlabel("n_terms")
 plt.ylabel("Information Criteria")
@@ -889,7 +927,7 @@ r = pd.DataFrame(
 print(r)
 plot_results(y=y_valid, yhat=yhat, n=1000)
 
-xaxis = np.arange(1, model.n_info_values + 1)
+xaxis = np.arange(1, len(model.info_values) + 1)
 plt.plot(xaxis, model.info_values)
 plt.xlabel("n_terms")
 plt.ylabel("Information Criteria")

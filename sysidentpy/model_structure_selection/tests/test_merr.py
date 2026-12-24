@@ -162,19 +162,24 @@ def test_selection_matches_frols_on_combined_signals(weights, degree):
     assert np.all(np.isfinite(model.theta))
 
 
-def test_error_tolerance_keeps_the_regressor_that_reaches_threshold():
+@pytest.mark.parametrize("order_selection", [False, True])
+def test_error_tolerance_keeps_the_regressor_that_reaches_threshold(order_selection):
     x, y = _data()
     u_static, y_static = _static_data()
     common = {
         "weights": (0.7, 0.3),
-        "order_selection": False,
+        "order_selection": order_selection,
+        "n_info_values": 3,
         "n_terms": 10,
     }
     data = {"X": x, "y": y, "X_static": u_static, "y_static": y_static}
     full = _model(**common).fit(**data)
     threshold = full.err[0] + full.err[1] / 2
     model = _model(**common, err_tol=threshold).fit(**data)
+    assert model.n_terms == 2
     assert_array_equal(model.final_model, full.final_model[:2])
+    if order_selection:
+        assert_allclose(model.info_values, full.info_values[:2])
 
 
 @pytest.mark.parametrize("include_initial_samples", [False, True])

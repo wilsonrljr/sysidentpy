@@ -2159,13 +2159,11 @@ where the values in the "Training time" column matches the ones presented as err
 
 ### Results
 
-We will start (as we did in every other case study) with a basic configuration
-of FROLS using a polynomial basis function with degree equal to 2. The `xlag`
-and `ylag` are set to $7$ in this first example. Because the dataset is large,
-we use `err_tol` and set `n_terms=40`; the search stops when the error-reduction
-tolerance is reached or 40 regressors have been tested. While this approach may
-result in a suboptimal model, it is a reasonable starting point. There are three
-tests: multisine, arrow (full), and arrow (without extrapolation).
+We start with a degree-2 polynomial basis and set both `xlag` and `ylag` to 7.
+With `order_selection=False`, FROLS skips the information criteria. It stops
+when the cumulative ERR reaches `0.999` or when it has selected 40 terms
+(`n_terms=40`), whichever comes first. We evaluate the model on the multisine,
+full arrow and arrow without extrapolation test sets.
 
 ```python
 basis_function = Polynomial(degree=2)

@@ -353,13 +353,13 @@ def test_validate_params_rejects_invalid_model_type():
         SimpleOFR(model_type="UNKNOWN")
 
 
-def test_error_reduction_ratio_updates_n_terms_with_err_tol():
+def test_error_reduction_ratio_preserves_n_terms_with_err_tol():
     model = SimpleOFR(err_tol=0.0)
     model.max_lag = 0
     psi = np.eye(3, dtype=np.float64)
     y = np.arange(3, dtype=np.float64).reshape(-1, 1)
     _, piv, _ = model.error_reduction_ratio(psi, y, process_term_number=2)
-    assert model.n_terms == 1
+    assert model.n_terms is None
     assert piv.shape[0] == 1
 
 
