@@ -502,17 +502,25 @@ def test_row_house():
     assert_almost_equal(rowhouse(a, b), output)
 
 
-def test_get_max_lag():
-    output1 = 1
-    r = RegressorDictionary(
-        xlag=1, ylag=1, basis_function=Polynomial(degree=1)
-    )._get_max_lag()
-    output2 = 3
-    r2 = RegressorDictionary(
-        xlag=1, ylag=3, basis_function=Polynomial(degree=1)
-    )._get_max_lag()
-    assert_equal(output1, r)
-    assert_equal(output2, r2)
+@pytest.mark.parametrize(
+    ("xlag", "ylag", "expected"),
+    [
+        (1, 1, 1),
+        (1, 3, 3),
+        ([np.int16(1), np.int16(5)], 1, 5),
+        (1, [np.uint16(1), np.uint16(5)], 5),
+        ([[1, 5], [2]], 1, 5),
+        ([[5, 1], [2]], 1, 5),
+        ([[2], [1, 5]], 1, 5),
+        ([[1, 5], [2, 3]], 1, 5),
+        ([[1, 5], [2]], [1, 7], 7),
+    ],
+)
+def test_get_max_lag(xlag, ylag, expected):
+    regressor = RegressorDictionary(xlag=xlag, ylag=ylag)
+    max_lag = regressor._get_max_lag()
+    assert isinstance(max_lag, int)
+    assert max_lag == expected
 
 
 def test_errors():

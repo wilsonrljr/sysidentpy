@@ -37,7 +37,11 @@ def test_get_max_ylag(ylag, expected):
     [
         (1, 1),
         ([1, 2, 3], 3),
+        ([np.int64(1), np.int64(5)], 5),
+        ((1, 5), 5),
+        (np.array([1, 5]), 5),
         ([[1, 2], [3, 4]], 4),
+        ([[1, 5], [2]], 5),
     ],
 )
 def test_get_max_xlag(xlag, expected):
