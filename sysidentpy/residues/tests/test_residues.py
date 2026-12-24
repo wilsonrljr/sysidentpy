@@ -41,7 +41,7 @@ def test_compute_cross_correlation():
     b = np.array([1, 2, 3, 4])
     c = np.array([10, 22, 11, 9])
     ccf, upper, lower = compute_cross_correlation(a, b, c)
-    assert_almost_equal(ccf, np.array([0.74161985, -0.70466426]), decimal=7)
+    assert_almost_equal(ccf, np.array([0.74161985, -0.90112711]), decimal=7)
     assert_almost_equal(upper, 0.7408103670980853, decimal=7)
     assert_almost_equal(lower, -0.7408103670980853, decimal=7)
 
@@ -51,7 +51,7 @@ def test_input_ccf():
     c = np.array([10, 22, 11, 9])
     n = 7
     ccf, upper, lower = _input_ccf(e, c, n)
-    assert_almost_equal(ccf, np.array([0.74161985, -0.70466426]), decimal=7)
+    assert_almost_equal(ccf, np.array([0.74161985, -0.90112711]), decimal=7)
     assert_almost_equal(upper, 0.7408103670980853, decimal=7)
     assert_almost_equal(lower, -0.7408103670980853, decimal=7)
 
@@ -60,7 +60,17 @@ def test_normalized_correlation():
     e = np.array([0, 1, -1, 0])
     c = np.array([10, 22, 11, 9])
     ccf = _normalized_correlation(c, e)
-    assert_almost_equal(ccf, np.array([0.74161985, -0.70466426]), decimal=7)
+    assert_almost_equal(ccf, np.array([0.74161985, -0.90112711]), decimal=7)
+
+
+def test_normalized_correlation_lagged_copy():
+    # e is u delayed by one sample, so the correlation at lag 1 must be 1
+    u = np.array([8.0, 1.0, 3.0, 2.0, 5.0, 4.0, 6.0, 2.0])
+    e = np.roll(u, 1)
+    ccf = _normalized_correlation(u, e)
+    assert_almost_equal(ccf[1], 1.0)
+    for i in range(1, 4):
+        assert_almost_equal(ccf[i], np.corrcoef(u[:-i], e[i:])[0, 1])
 
 
 def test_compute_cross_correlation_accepts_array_api_strict():
@@ -74,7 +84,7 @@ def test_compute_cross_correlation_accepts_array_api_strict():
             xp.asarray(y), xp.asarray(yhat), xp.asarray(arr)
         )
 
-    xp_assert_allclose(ccf, np.array([0.74161985, -0.70466426]), rtol=1e-7)
+    xp_assert_allclose(ccf, np.array([0.74161985, -0.90112711]), rtol=1e-7)
     assert_almost_equal(upper, 0.7408103670980853, decimal=7)
     assert_almost_equal(lower, -0.7408103670980853, decimal=7)
 
