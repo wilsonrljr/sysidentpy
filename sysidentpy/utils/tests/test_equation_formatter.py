@@ -314,6 +314,28 @@ def test_bilinear_generates_cross_terms():
     assert not any(n.startswith("y(k-1)") and "y(k-" in n[1:] for n in names)
 
 
+def test_bilinear_nfir_equation_matches_input_products():
+    basis = Bilinear(include_bias=False)
+    xlag = [[1, 2], [1]]
+    data = np.array([[1.0, 2.0, 3.0, 5.0]])
+    model = DummyModel(
+        basis_function=basis,
+        xlag=xlag,
+        ylag=1,
+        n_inputs=2,
+        pivv=None,
+        theta=basis.fit(data, max_lag=0, xlag=xlag, model_type="NFIR").T,
+        model_type="NFIR",
+    )
+    assert {item.name: item.coef for item in results_general(model)} == {
+        "x1(k-1)": 2,
+        "x1(k-2)": 3,
+        "x2(k-1)": 5,
+        "x1(k-1)x2(k-1)": 10,
+        "x1(k-2)x2(k-1)": 15,
+    }
+
+
 def test_bilinear_equation_without_bias_uses_basis_ordering():
     basis = Bilinear(degree=2, include_bias=False)
     model = DummyModel(

@@ -1,5 +1,12 @@
 # Changes in SysIdentPy
 
+## v0.9.3 (Unreleased)
+
+### CHANGES
+
+- **Basis Functions:**
+    - Fixed a bug in `Bilinear` that could omit valid regressors or add invalid ones for explicit or sparse lags in SISO and MISO models. `Bilinear` now ignores `ylag` when generating `NFIR` terms. Previously saved models keep their original column order. To apply the fix when refitting, use a new `Bilinear` instance.
+
 ## v0.9.2
 
 ### CONTRIBUTORS

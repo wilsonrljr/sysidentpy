@@ -2,6 +2,7 @@
 
 import warnings
 from itertools import chain, combinations_with_replacement
+from operator import index
 from typing import Optional
 
 import numpy as np
@@ -72,6 +73,7 @@ class Bilinear(BaseBasisFunction):
             )
         self.degree = degree
         self.include_bias = include_bias
+        self._use_lag_counts = True
 
     def _normalize_predefined_regressors(
         self,
@@ -91,21 +93,41 @@ class Bilinear(BaseBasisFunction):
         n_features: int,
         ylag,
         xlag,
+        model_type: str = "NARMAX",
     ) -> list[tuple[int, ...]]:
         """Return bilinear column combinations in the historical set order."""
         iterable_list = range(n_features)
         combination_list = list(
             combinations_with_replacement(iterable_list, self.degree)
         )
-        ny = get_max_ylag(ylag)
+        if getattr(self, "_use_lag_counts", False):
+            ny = 0
+            if model_type != "NFIR":
+                ny = index(ylag) if np.isscalar(ylag) else len(ylag)
+
+            if model_type == "NAR":
+                xlag_values = []
+            elif np.isscalar(xlag):
+                xlag_values = [index(xlag)]
+            elif all(np.isscalar(lag) for lag in xlag):
+                # Flat lists specify SISO lags or one lag count per MISO input.
+                xlag_values = [index(lag) for lag in xlag]
+                if sum(xlag_values) != n_features - ny - 1:
+                    xlag_values = [len(xlag)]
+            else:
+                xlag_values = [1 if np.isscalar(lag) else len(lag) for lag in xlag]
+        else:
+            # Saved models index the original columns by position.
+            ny = get_max_ylag(ylag)
+            lags = [xlag] if isinstance(xlag, int) else xlag
+            xlag_values = [get_max_xlag(lag) for lag in lags]
+
         combination_ylag = list(
             combinations_with_replacement(list(range(1, ny + 1)), self.degree)
         )
-        xlag_values = [xlag] if isinstance(xlag, int) else xlag
         combination_xlag = []
         ni = 0
-        for lag in xlag_values:
-            nx = get_max_xlag(lag)
+        for nx in xlag_values:
             combination_xlag.append(
                 list(
                     combinations_with_replacement(
@@ -133,12 +155,14 @@ class Bilinear(BaseBasisFunction):
         ylag: int,
         xlag: int,
         predefined_regressors: Optional[np.ndarray] = None,
+        model_type: str = "NARMAX",
     ) -> list[tuple[int, ...]]:
         """Return bilinear term combinations filtered by lag configuration."""
         combination_list = self._get_feature_combinations(
             data.shape[1],
             ylag,
             xlag,
+            model_type,
         )
 
         predefined_regressors = self._normalize_predefined_regressors(
@@ -162,6 +186,7 @@ class Bilinear(BaseBasisFunction):
             base_codes.shape[0],
             ylag,
             xlag,
+            model_type,
         )
         if not combination_list:
             return np.empty((0, self.degree), dtype=base_codes.dtype)
@@ -252,6 +277,7 @@ class Bilinear(BaseBasisFunction):
             ylag,
             xlag,
             predefined_regressors,
+            model_type,
         )
         psi = self._evaluate_terms(data, combination_list)
         psi = psi[max_lag:, :]

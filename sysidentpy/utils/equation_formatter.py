@@ -354,6 +354,7 @@ def _bilinear_names(
         len(base_cols),
         ylag,
         xlag,
+        model_type,
     )
     return [_combo_to_name(c, base_cols) for c in combinations]
 
