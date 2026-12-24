@@ -70,6 +70,52 @@ def test_shape_validation_preserves_multivariate_aggregation():
     assert_array_equal(forecast_error(y, yhat), [[-1.0, 0.0], [0.0, -2.0], [1.0, 0.0]])
 
 
+@pytest.mark.parametrize("backend_name", ["numpy", "array_api_strict", "torch"])
+@pytest.mark.parametrize(
+    ("metric", "expected"),
+    [
+        (mean_forecast_error, 0.0),
+        (mean_squared_error, 65025.0),
+        (root_mean_squared_error, 255.0),
+        (normalized_root_mean_squared_error, 1.0),
+        (root_relative_squared_error, 2.0),
+        (mean_absolute_error, 255.0),
+        (mean_squared_log_error, np.log(256.0) ** 2),
+        (median_absolute_error, 255.0),
+        (explained_variance_score, -3.0),
+        (r2_score, -3.0),
+        (symmetric_mean_absolute_percentage_error, 200.0),
+    ],
+)
+def test_metrics_promote_unsigned_inputs(backend_name, metric, expected):
+    xp = pytest.importorskip(backend_name)
+    y = xp.asarray([0, 255], dtype=xp.uint8)
+    yhat = xp.asarray([255, 0], dtype=xp.uint8)
+    with config_context(array_api_dispatch=True):
+        assert metric(y, yhat) == pytest.approx(expected)
+
+
+def test_forecast_error_preserves_negative_residuals_for_unsigned_inputs():
+    y = np.array([0, 255], dtype=np.uint8)
+    assert_array_equal(forecast_error(y, y[::-1]), [-255, 255])
+
+
+@pytest.mark.parametrize("dtype", [np.int16, np.float64])
+def test_metrics_preserve_numpy_masks(dtype):
+    y = np.ma.array([1, 999], mask=[False, True], dtype=dtype)
+    yhat = np.zeros(2)
+    assert_array_equal(forecast_error(y, yhat).mask, y.mask)
+    assert mean_squared_error(y, yhat) == 1.0
+
+
+def test_normalized_rmse_promotes_signed_inputs_before_computing_range():
+    y = np.array([-32768, 32767], dtype=np.int16)
+    yhat = np.array([-32767, 32767], dtype=np.int16)
+    assert normalized_root_mean_squared_error(y, yhat) == pytest.approx(
+        np.sqrt(0.5) / 65535
+    )
+
+
 def test_mean_forecast_error():
     y = np.array([3, -0.5, 2, 7])
     y_predicted = np.array([2.5, 0.0, 2, 8])
@@ -263,6 +309,20 @@ def test_mean_squared_log_error():
     metric = 0.039730
     result = mean_squared_log_error(y, y_predicted)
     assert_almost_equal(metric, result, decimal=6)
+
+
+def test_mean_squared_log_error_preserves_small_values():
+    y = np.array([1e-8], dtype=np.float32)
+    result = mean_squared_log_error(y, np.zeros_like(y))
+    assert result == pytest.approx(1e-16, rel=1e-6, abs=0)
+
+
+@pytest.mark.parametrize("backend_name", ["array_api_strict", "torch"])
+def test_median_absolute_error_uses_all_outputs(backend_name):
+    xp = pytest.importorskip(backend_name)
+    y = xp.asarray([[1.0, 2.0], [3.0, 100.0], [4.0, 101.0]])
+    with config_context(array_api_dispatch=True):
+        assert median_absolute_error(y, xp.zeros_like(y)) == pytest.approx(3.5)
 
 
 def test_median_absolute_error():

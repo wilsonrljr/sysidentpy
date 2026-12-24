@@ -383,24 +383,20 @@ def _median(xp, a, axis=None):
     if _is_numpy_namespace(xp):
         return np.median(a, axis=axis)
 
-    sorted_a = xp.sort(a, axis=axis if axis is not None else 0)
-    n = a.shape[axis] if axis is not None else size(a)
+    if axis is None:
+        a = xp.reshape(a, (-1,))
+        axis = 0
+
+    sorted_a = xp.sort(a, axis=axis)
+    n = a.shape[axis]
     mid = n // 2
-    if axis is not None:
-        slices = [slice(None)] * a.ndim
-        if n % 2 == 1:
-            slices[axis] = mid
-            return sorted_a[tuple(slices)]
-        slices_lo = list(slices)
-        slices_hi = list(slices)
-        slices_lo[axis] = mid - 1
-        slices_hi[axis] = mid
-        return (sorted_a[tuple(slices_lo)] + sorted_a[tuple(slices_hi)]) / 2
-    # No axis: flatten
-    flat = xp.reshape(sorted_a, (-1,))
+    slices = [slice(None)] * a.ndim
+    slices[axis] = mid
+    upper = sorted_a[tuple(slices)]
     if n % 2 == 1:
-        return flat[mid]
-    return (flat[mid - 1] + flat[mid]) / 2
+        return upper
+    slices[axis] = mid - 1
+    return (sorted_a[tuple(slices)] + upper) / 2
 
 
 def _einsum_ij_ij_j(xp, A, B):

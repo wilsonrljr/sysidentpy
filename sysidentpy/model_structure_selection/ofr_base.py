@@ -691,6 +691,14 @@ class OFRBase(BaseMSS, metaclass=ABCMeta):
         if y is None:
             raise ValueError("y cannot be None")
 
+        # ERR squares the target and stores fractional Householder updates.
+        xp = get_namespace(X, y)
+        if _is_numpy_namespace(xp):
+            if y.dtype.kind in "biu":
+                y = y.astype(float)
+        elif xp.isdtype(y.dtype, ("bool", "integral")):
+            y = xp.astype(y, self._prediction_dtype(xp, getattr(X, "dtype", None)))
+
         self.max_lag = self._get_max_lag()
         lagged_data = build_lagged_matrix(X, y, self.xlag, self.ylag, self.model_type)
 
@@ -827,6 +835,13 @@ class OFRBase(BaseMSS, metaclass=ABCMeta):
                The 1-step-ahead predicted values of the model.
 
         """
+        if y is not None and self.model_type != "NFIR":
+            xp = get_namespace(y)
+            if not _is_numpy_namespace(xp) and xp.isdtype(
+                y.dtype, ("bool", "integral")
+            ):
+                y = xp.astype(y, self._prediction_dtype(xp, self.theta.dtype))
+
         lagged_data = build_lagged_matrix(
             x_base, y, self.xlag, self.ylag, self.model_type
         )

@@ -11,12 +11,20 @@ template: overrides/main.html
 
 #### Model Structure Selection
 
+- `FROLS`, `UOFR`, `OSF`, `OIF` and `OOS` (`O2S`) now convert integer targets to floating point before fitting. This can change the terms selected when refitting a model.
+- Fixed one-step-ahead prediction with integer targets when Array API dispatch is enabled.
 - With `err_tol`, `FROLS`, `UOFR` and `MERR` now respect the requested term limit across fits. Automatic order selection compares only the orders reached before or at the threshold. The `info_values` curve can be shorter than `n_info_values`. Direct ERR calculations no longer change `n_terms`.
 - **Breaking change for saved models.** You can still use previously fitted `FROLS`, `UOFR`, `MERR`, `OSF`, `OIF` and `OOS` (`O2S`) models for prediction. To call `fit()` again with `err_tol` enabled, create a new instance with the original settings. Models saved before v0.9.3 do not store the requested `n_terms` separately from the fitted order.
 
 #### Basis Functions
 
 - Fixed a bug in `Bilinear` that could omit valid regressors or add invalid ones for explicit or sparse lags in SISO and MISO models. `Bilinear` now ignores `ylag` when generating `NFIR` terms. Previously saved models keep their original column order. To apply the fix when refitting, use a new `Bilinear` instance.
+
+#### Regression Metrics
+
+- Fixed integer overflow in regression metrics. `forecast_error` now returns floating-point residuals for integer inputs.
+- Fixed `median_absolute_error` for multidimensional arrays with Array API backends.
+- Improved the accuracy of `mean_squared_log_error` for values close to zero.
 
 ## v0.9.2
 
