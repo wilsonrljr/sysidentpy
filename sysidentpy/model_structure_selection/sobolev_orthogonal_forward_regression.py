@@ -823,7 +823,7 @@ class UOFR(OFRBase):
         candidate_err = np.zeros(num_terms)
         err = np.zeros(num_terms)
 
-        for step_idx in np.arange(0, num_terms):
+        for step_idx in range(min(num_terms, process_term_number)):
             candidate_err[step_idx:] = _compute_err_slice(
                 psi_working,
                 y_working,
@@ -835,9 +835,6 @@ class UOFR(OFRBase):
 
             max_err_idx = np.argmax(candidate_err[step_idx:]) + step_idx
             err[step_idx] = candidate_err[max_err_idx]
-
-            if step_idx == process_term_number:
-                break
 
             psi_working[:, [max_err_idx, step_idx]] = psi_working[
                 :, [step_idx, max_err_idx]

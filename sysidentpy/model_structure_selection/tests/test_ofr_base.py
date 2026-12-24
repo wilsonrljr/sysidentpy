@@ -573,11 +573,12 @@ def test_error_reduction_ratio_accepts_torch_tensors():
     assert psi_orthogonal.shape == (psi.shape[0], 4)
 
 
-def test_error_reduction_ratio_matches_numpy_for_torch_tensors():
+@pytest.mark.parametrize("scale", [1.0, 1e20])
+def test_error_reduction_ratio_matches_numpy_for_torch_tensors(scale):
     torch = pytest.importorskip("torch")
     rng = np.random.default_rng(12345)
     psi_np = rng.normal(size=(24, 6))
-    y_np = rng.normal(size=(26, 1))
+    y_np = scale * rng.normal(size=(26, 1))
 
     baseline = MockOFRBase()
     err_np, piv_np, psi_orth_np = baseline.error_reduction_ratio(
@@ -594,5 +595,5 @@ def test_error_reduction_ratio_matches_numpy_for_torch_tensors():
         )
 
     xp_assert_array_equal(piv_t, piv_np)
-    xp_assert_allclose(err_t, err_np, rtol=1e-7, atol=1e-9)
+    xp_assert_allclose(err_t, err_np, rtol=1e-12, atol=1e-12)
     xp_assert_allclose(psi_orth_t, psi_orth_np, rtol=1e-7, atol=1e-9)

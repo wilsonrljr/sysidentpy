@@ -431,6 +431,29 @@ def test_house():
     assert_almost_equal(house(a), output)
 
 
+@pytest.mark.parametrize("scale", [1.0, 1e-200, 1e200])
+@pytest.mark.parametrize("values", [[0.0, 3.0, 4.0], [-3.0, 4.0, 0.0]])
+def test_house_annihilates_tail(values, scale):
+    column = scale * np.array(values)
+    reflected = rowhouse(column, house(column))
+    np.testing.assert_allclose(np.abs(reflected) / scale, [5.0, 0.0, 0.0], atol=1e-14)
+
+
+def test_zero_householder_vector_leaves_matrix_unchanged():
+    matrix = np.eye(3)
+    assert_array_equal(rowhouse(matrix, house(np.zeros(3))), matrix)
+
+
+def test_house_preserves_array_api_dtype():
+    xp = pytest.importorskip("array_api_strict")
+    column = xp.asarray([0.0, 3.0, 4.0], dtype=xp.float32)
+    with config_context(array_api_dispatch=True):
+        reflected = rowhouse(column, house(column))
+
+    expected = xp.asarray([5.0, 0.0, 0.0], dtype=xp.float32)
+    xp_assert_allclose(xp.abs(reflected), expected, atol=1e-6)
+
+
 def test_row_house():
     a = np.array(
         [
