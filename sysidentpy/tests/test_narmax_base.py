@@ -105,6 +105,32 @@ def test_create_narmax_code():
     assert_array_equal(output1, r1)
 
 
+@pytest.mark.parametrize("dtype", [np.int8, np.uint8, np.int32, np.int64, np.uint64])
+def test_siso_regressor_space_with_numpy_integer_lags(dtype):
+    model = RegressorDictionary(
+        xlag=[dtype(3), dtype(1)],
+        ylag=[dtype(2), dtype(1)],
+        basis_function=Polynomial(degree=1),
+    )
+    codes = model.regressor_space(n_inputs=1)
+
+    assert_array_equal(codes, [[0], [1002], [1001], [2003], [2001]])
+    assert np.issubdtype(codes.dtype, np.integer)
+
+
+@pytest.mark.parametrize("dtype", [np.int8, np.uint8, np.int32, np.int64, np.uint64])
+def test_miso_regressor_space_with_numpy_integer_lags(dtype):
+    model = RegressorDictionary(
+        xlag=[[dtype(3), dtype(1)], [dtype(2)]],
+        ylag=1,
+        basis_function=Polynomial(degree=1),
+    )
+    codes = model.regressor_space(n_inputs=2)
+
+    assert_array_equal(codes, [[0], [1001], [2003], [2001], [3002]])
+    assert np.issubdtype(codes.dtype, np.integer)
+
+
 def test_regressor_space():
     output1 = np.array([[0], [1001], [1002], [2001], [2002]])
     r1 = RegressorDictionary(
