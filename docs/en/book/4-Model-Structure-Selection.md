@@ -382,16 +382,18 @@ So, in this case, when we sum the err values of the first two orthogonal vectors
 
 > That's the idea of the FROLS algorithm. We calculate the ERR, choose the vector with the highest ERR to be the first orthogonal vector, orthogonalize every vector but the one we choose in the first step, calculate the ERR for each one of them, choose the vector with the highest ERR value and keep doing that until we reach some criteria.
 
-In SysIdentPy, we have 2 hyperparameters called `n_terms` and `err_tol`. Both of them can be used to stop the iterations. The first one will iterate until `n_terms` are chosen. The second one iterate until the $\sum ERR_i > err_{tol}$ . If you set both, the algorithm stop when any of the conditions is true.
+When both `n_terms` and `err_tol` are set, FROLS stops at the requested number of terms or as soon as $\sum_i ERR_i \geq \mathrm{err\_tol}$, whichever comes first. The regressor that reaches the threshold is included.
+
+With `order_selection=True`, FROLS evaluates up to `n_info_values` model orders. The curve ends when the cumulative ERR reaches `err_tol`. If you omit `n_terms`, the information criterion can select a smaller model. If you specify `n_terms`, the curve is for inspection only. After fitting, `model.n_terms` reports the number of selected terms.
 
 ```python
 model = FROLS(
-        n_terms=50,
-        ylag=7,
-        xlag=7,
-        basis_function=basis_function,
-        err_tol=0.98
-    )
+    n_terms=50,
+    ylag=7,
+    xlag=7,
+    basis_function=basis_function,
+    err_tol=0.98
+)
 ```
 
 SysIdentPy apply the Golub -Householder method for the orthogonal decomposition. A more detailed discussion about Householder and orthogonalization procedures in general can be found in [Chen, S. and Billings, S. A. and Luo, W.](https://www.tandfonline.com/doi/abs/10.1080/00207178908953472)
@@ -401,18 +403,22 @@ SysIdentPy apply the Golub -Householder method for the orthogonal decomposition.
 An example using real data will be described using SysIdentPy. In this example, we will build models linear and nonlinear models to describe the behavior of a DC motor operating as generator. Details of the experiment used to generate this data can be found in the paper (in Portuguese) [IDENTIFICAÇÃO DE UM MOTOR/GERADOR CC POR MEIO DE MODELOS POLINOMIAIS AUTORREGRESSIVOS E REDES NEURAIS ARTIFICIAIS](https://www.researchgate.net/publication/320418710_Identificacao_de_um_motorgerador_CC_por_meio_de_modelos_polinomiais_autorregressivos_e_redes_neurais_artificiais)
 
 ```python
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sysidentpy.model_structure_selection import FROLS
+from sysidentpy.model_structure_selection import FROLS, UOFR
 from sysidentpy.basis_function import Polynomial
 from sysidentpy.parameter_estimation import LeastSquares
 from sysidentpy.utils.display_results import results
 from sysidentpy.utils.plotting import plot_results
 
-df1 = pd.read_csv("examples/datasets/x_cc.csv")
-df2 = pd.read_csv("examples/datasets/y_cc.csv")
+data_url = (
+    "https://raw.githubusercontent.com/wilsonrljr/sysidentpy-data/"
+    "4085901293ba5ed5674bb2911ef4d1fa20f3438d/datasets/generator/"
+)
+df1 = pd.read_csv(f"{data_url}x_cc.csv", header=None)
+df2 = pd.read_csv(f"{data_url}y_cc.csv", header=None)
 
-# checking the ouput
 df2[5000:80000].plot(figsize=(10, 4))
 ```
 
@@ -429,19 +435,19 @@ y_train, y_valid = np.split(df2.iloc[::500].values, 2)
 
 In this case, we will build a NARX model. In SysIdentPy, this means setting `unbiased=False` in the `LeastSquares` definition. We'll use a `Polynomial` basis function and set the maximum lag for both input and output to 2. This configuration results in 15 terms in the information matrix, so we'll set `n_terms=15`. This specification is necessary because, in this example, `order_selection` is set to `False`. We will discuss `order_selection` in more detail in the Information Criteria section later on.
 
-> `order_selection` is `True` by default in SysIdentPy. When `order_selection=False` the user must pass a values to `n_terms` because it is an optional argument and its default value is `None`. If we set `n_terms=5`, for exemple, the FROLS will stop after choosing the first 5 regressors. We do not want that in this case because we want the FROLS stop only when `e_tol` is reached.
+> With `order_selection=False`, you must specify `n_terms`. Setting it to 15 lets FROLS consider all candidates unless the cumulative ERR reaches `err_tol` earlier.
 
 ```python
 basis_function = Polynomial(degree=2)
 
 model = FROLS(
-	order_selection=False,
-    ylag=2,
-    xlag=2,
-    estimator=LeastSquares(unbiased=False),
-    basis_function=basis_function,
-    e_tol=0.9999
-    n_terms=15
+    order_selection=False,
+    ylag=2,
+    xlag=2,
+    estimator=LeastSquares(unbiased=False),
+    basis_function=basis_function,
+    err_tol=0.9999,
+    n_terms=15
 )
 ```
 
@@ -457,15 +463,15 @@ SysIdentPy also offers a method to retrieve detailed information about the fitte
 
 ```python
 r = pd.DataFrame(
-    results(
-        model.final_model,
-        model.theta,
-        model.err,
-        model.n_terms,
-        err_precision=8,
-        dtype="sci",
-    ),
-    columns=["Regressors", "Parameters", "ERR"],
+    results(
+        model.final_model,
+        model.theta,
+        model.err,
+        model.n_terms,
+        err_precision=8,
+        dtype="sci",
+    ),
+    columns=["Regressors", "Parameters", "ERR"],
 )
 
 print(r)
@@ -473,19 +479,22 @@ print(r)
 
 | Regressors     | Parameters  | ERR            |
 | -------------- | ----------- | -------------- |
-| y(k-1)         | 1.0998E+00  | 9.86000384E-01 |
-| x1(k-1)^2      | 1.0165E+02  | 7.94805130E-03 |
-| y(k-2)^2       | -1.9786E-05 | 2.50905908E-03 |
-| x1(k-1)y(k-1)  | -1.2138E-01 | 1.43301039E-03 |
-| y(k-2)         | -3.2621E-01 | 1.02781443E-03 |
-| x1(k-1)y(k-2)  | 5.3596E-02  | 5.35200312E-04 |
-| x1(k-2)        | 3.4655E+02  | 2.79648078E-04 |
-| x1(k-2)y(k-1)  | -5.1647E-02 | 1.12211942E-04 |
-| x1(k-2)x1(k-1) | -8.2162E+00 | 4.54743448E-05 |
-| y(k-2)y(k-1)   | 4.0961E-05  | 3.25346101E-05 |
->Table 1
+| y(k-1)         | 1.3144E+00  | 9.86036687E-01 |
+| x1(k-1)^2      | 1.0122E+02  | 7.90084378E-03 |
+| y(k-2)^2       | 1.2585E-05  | 2.51855958E-03 |
+| x1(k-1)y(k-1)  | -1.2506E-01 | 1.42280451E-03 |
+| y(k-2)         | -4.9607E-01 | 1.02955727E-03 |
+| x1(k-1)y(k-2)  | 5.7292E-02  | 5.34781581E-04 |
+| x1(k-2)^2      | 6.9221E+01  | 2.85869432E-04 |
+| x1(k-2)y(k-1)  | -8.7534E-02 | 1.14890760E-04 |
+| x1(k-2)x1(k-1) | -7.6785E+00 | 4.63473413E-05 |
+| x1(k-2)y(k-2)  | 3.7917E-02  | 3.28517969E-05 |
 
-The table above shows that 10 regressors (out of the 15 available) were needed to reach the defined `e_tol`, with the sum of the ERR for the selected regressors being $0.99992$.
+> Table 1
+
+The input takes only the values 0 and 5, so $x^2 = 5x$ at each lag. The estimator may warn about linear dependence when evaluating all 15 orders. Depending on rounding, the algorithm may select either $x$ or $x^2$ at the same lag, with the coefficient scaled accordingly.
+
+The table above shows that 10 regressors (out of the 15 available) were needed to reach the defined `err_tol`, with the sum of the ERR for the selected regressors being $0.99992$.
 
 Next, let's evaluate the model's performance using the test data. Similar to the `fit` method, SysIdentPy provides a `predict` method. To obtain the predicted values and plot the results, simply follow these steps:
 
@@ -528,66 +537,67 @@ $$
 
 To use any information criteria in SysIdentPy, set `order_selection=True` (as said before, the default value is already `True`). Besides `order_selection`, you can define how many regressors you want to evaluate before stopping the algorithm by using the `n_info_values` hyperparameter. The default value is $15$, but the user should increase it based on how many regressors exists given the `ylag`, `xlag` and the degree of the basis function.
 
-> Using information Criteria can take a long time depending on how many regressors you are evaluating and the number of samples. To calculate the criteria, the ERR algorithm is executed `n` times, where `n` is the number defined in `n_info_values`. Make sure to understand how it works to define whether you have to use it or not.
+> Evaluating many orders can be expensive because FROLS repeats the search for each order. With `err_tol`, the curve can have fewer than `n_info_values` points. Use `len(model.info_values)` when plotting it.
 
-Running the same example, but now using the BIC information criteria to select the order of the model, we have
+We now use BIC to select the order of the generator model, leaving both `n_terms` and `err_tol` unset.
 
 ```python
 model = FROLS(
-    order_selection=True,
-    n_info_values=15,
-    ylag=2,
-    xlag=2,
-    info_criteria="bic",
-    estimator=LeastSquares(unbiased=False),
-    basis_function=basis_function
+    order_selection=True,
+    n_info_values=15,
+    ylag=2,
+    xlag=2,
+    info_criteria="bic",
+    estimator=LeastSquares(unbiased=False),
+    basis_function=basis_function
 )
 model.fit(X=x_train, y=y_train)
 r = pd.DataFrame(
-    results(
-        model.final_model,
-        model.theta,
-        model.err,
-        model.n_terms,
-        err_precision=8,
-        dtype="sci",
-    ),
-    columns=["Regressors", "Parameters", "ERR"],
+    results(
+        model.final_model,
+        model.theta,
+        model.err,
+        model.n_terms,
+        err_precision=8,
+        dtype="sci",
+    ),
+    columns=["Regressors", "Parameters", "ERR"],
 )
 
 print(r)
 ```
 
-| Regressors       | Parameters  | ERR           |
-|------------------|-------------|---------------|
-| y(k-1)           | 1.3666E+00  | 9.86000384E-01|
-| x1(k-1)^2        | 1.0500E+02  | 7.94805130E-03|
-| y(k-2)^2         | -5.8577E-05 | 2.50905908E-03|
-| x1(k-1)y(k-1)    | -1.2427E-01 | 1.43301039E-03|
-| y(k-2)           | -5.1414E-01 | 1.02781443E-03|
-| x1(k-1)y(k-2)    | 5.3001E-02  | 5.35200312E-04|
-| x1(k-2)          | 3.1144E+02  | 2.79648078E-04|
-| x1(k-2)y(k-1)    | -4.8013E-02 | 1.12211942E-04|
-| x1(k-2)x1(k-1)   | -8.0561E+00 | 4.54743448E-05|
-| x1(k-2)y(k-2)    | 4.1381E-03  | 3.25346101E-05|
-| 1                | -5.6653E+01 | 7.54107553E-06|
-| y(k-2)y(k-1)     | 1.5679E-04  | 3.52002717E-06|
-| y(k-1)^2         | -9.0164E-05 | 6.17373260E-06|
->Table 2
+| Regressors     | Parameters  | ERR            |
+| -------------- | ----------- | -------------- |
+| y(k-1)         | 1.3670E+00  | 9.86036687E-01 |
+| x1(k-1)^2      | 1.0473E+02  | 7.90084378E-03 |
+| y(k-2)^2       | -5.8711E-05 | 2.51855958E-03 |
+| x1(k-1)y(k-1)  | -1.2396E-01 | 1.42280451E-03 |
+| y(k-2)         | -5.1439E-01 | 1.02955727E-03 |
+| x1(k-1)y(k-2)  | 5.2904E-02  | 5.34781581E-04 |
+| x1(k-2)^2      | 6.2545E+01  | 2.85869432E-04 |
+| x1(k-2)y(k-1)  | -4.8298E-02 | 1.14890760E-04 |
+| x1(k-2)x1(k-1) | -8.1094E+00 | 4.63473413E-05 |
+| x1(k-2)y(k-2)  | 4.2635E-03  | 3.28517969E-05 |
+| 1              | -5.6405E+01 | 7.50226622E-06 |
+| y(k-2)y(k-1)   | 1.5708E-04  | 3.51673363E-06 |
+| y(k-1)^2       | -9.0356E-05 | 6.21097577E-06 |
 
-In this case, instead of 8 regressors, the final model have 13 terms.
+> Table 2
 
-Currently, the number of regressors is determined by identifying the index of the last value where the difference between the current and previous value is less than 0. To inspect these values, you can use the following approach:
+FROLS selected 13 terms using BIC. The previous fit with `err_tol=0.9999` selected 10.
+
+For BIC, FROLS selects the order just before the first increase in the criterion. If the criterion never increases, FROLS selects the last evaluated order. You can inspect the curve with the following code.
 
 ```python
-xaxis = np.arange(1, model.n_info_values + 1)
+xaxis = np.arange(1, len(model.info_values) + 1)
 plt.plot(xaxis, model.info_values)
 plt.xlabel("n_terms")
 plt.ylabel("Information Criteria")
 ```
 
 ![](https://github.com/wilsonrljr/sysidentpy-data/blob/4085901293ba5ed5674bb2911ef4d1fa20f3438d/book/assets/dc_generator_aic_c4.png?raw=true)
-> Figure 4. The plot shows the Information Criterion values (BIC) as a function of the number of terms included in the model. The model selection process, using the BIC criterion, iteratively adds regressors until the BIC reaches a minimum, indicating the optimal balance between model complexity and fit. The point where the BIC value stops decreasing marks the optimal number of terms, resulting in a final model with 13 terms.
+> Figure 4. BIC decreases through order 13 and increases at order 14. FROLS selects 13 terms.
 
 The model prediction in this case is shown in Figure 5
 
@@ -599,6 +609,34 @@ plot_results(y=y_valid, yhat=yhat, n=100)
 
 ![](https://github.com/wilsonrljr/sysidentpy-data/blob/4085901293ba5ed5674bb2911ef4d1fa20f3438d/book/assets/dc_generator_bic_c4.png?raw=true)
 > Figure 5. Free run simulation (or infinity-steps ahead prediction) of the fitted model using BIC.
+
+### Limiting the number of terms while inspecting the AIC curve
+
+Suppose we want at most five terms in the generator model and also want to inspect the AIC curve. Using the same training data, we set `n_terms=5` and keep `order_selection=True`. The fit stops at five terms or when the cumulative ERR reaches `0.999`, whichever comes first.
+
+```python
+for selector in (FROLS, UOFR):
+    limited = selector(
+        xlag=2,
+        ylag=2,
+        basis_function=Polynomial(degree=2),
+        estimator=LeastSquares(),
+        n_terms=5,
+        err_tol=0.999,
+        order_selection=True,
+        info_criteria="aic",
+        n_info_values=15,
+    )
+    limited.fit(X=x_train, y=y_train)
+    print(selector.__name__, limited.n_terms, len(limited.info_values))
+```
+
+| Algorithm | Selected terms (`n_terms`) | Orders evaluated (`len(info_values)`) |
+| --- | ---: | ---: |
+| FROLS | 5 | 6 |
+| UOFR | 5 | 9 |
+
+Both models reach the five-term limit before reaching the ERR threshold. The AIC calculation evaluates up to 15 orders independently of that limit. It stops at the first order that reaches the threshold, which is 6 for FROLS and 9 for UOFR. Because we specified `n_terms`, the AIC curve does not change the fitted order.
 
 ### Overview of the Information Criteria Methods
 
@@ -671,7 +709,7 @@ r = pd.DataFrame(
 
 print(r)
 
-xaxis = np.arange(1, model.n_info_values + 1)
+xaxis = np.arange(1, len(model.info_values) + 1)
 plt.plot(xaxis, model.info_values)
 plt.xlabel("n_terms")
 plt.ylabel("Information Criteria")
@@ -731,7 +769,7 @@ r = pd.DataFrame(
 print(r)
 plot_results(y=y_valid, yhat=yhat, n=1000)
 
-xaxis = np.arange(1, model.n_info_values + 1)
+xaxis = np.arange(1, len(model.info_values) + 1)
 plt.plot(xaxis, model.info_values)
 plt.xlabel("n_terms")
 plt.ylabel("Information Criteria")
@@ -787,7 +825,7 @@ r = pd.DataFrame(
 print(r)
 plot_results(y=y_valid, yhat=yhat, n=1000)
 
-xaxis = np.arange(1, model.n_info_values + 1)
+xaxis = np.arange(1, len(model.info_values) + 1)
 plt.plot(xaxis, model.info_values)
 plt.xlabel("n_terms")
 plt.ylabel("Information Criteria")
@@ -836,7 +874,7 @@ r = pd.DataFrame(
 print(r)
 plot_results(y=y_valid, yhat=yhat, n=1000)
 
-xaxis = np.arange(1, model.n_info_values + 1)
+xaxis = np.arange(1, len(model.info_values) + 1)
 plt.plot(xaxis, model.info_values)
 plt.xlabel("n_terms")
 plt.ylabel("Information Criteria")
@@ -890,7 +928,7 @@ r = pd.DataFrame(
 print(r)
 plot_results(y=y_valid, yhat=yhat, n=1000)
 
-xaxis = np.arange(1, model.n_info_values + 1)
+xaxis = np.arange(1, len(model.info_values) + 1)
 plt.plot(xaxis, model.info_values)
 plt.xlabel("n_terms")
 plt.ylabel("Information Criteria")

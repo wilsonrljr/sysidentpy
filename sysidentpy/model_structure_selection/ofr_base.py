@@ -549,7 +549,6 @@ class OFRBase(BaseMSS, metaclass=ABCMeta):
             else:
                 cumsum_val = float(xp.sum(err[: i + 1]))
             if (self.err_tol is not None) and (cumsum_val >= self.err_tol):
-                self.n_terms = i + 1
                 process_term_number = i + 1
                 break
 
@@ -591,10 +590,10 @@ class OFRBase(BaseMSS, metaclass=ABCMeta):
 
         Returns
         -------
-        output_vector : array-like of shape = n_regressor
-            Vector with values of akaike's information criterion
-            for models with N terms (where N is the
-            vector position + 1).
+        output_vector : array-like of shape (n_evaluated_orders,)
+            Criterion values for models with one to ``n_evaluated_orders`` terms.
+            With ``err_tol``, the curve ends at the first order that reaches
+            the threshold and can be shorter than ``n_info_values``.
 
         """
         xp = get_namespace(x, y)
@@ -622,6 +621,10 @@ class OFRBase(BaseMSS, metaclass=ABCMeta):
             _, _, regressor_matrix, estimation_target = self._unpack_mss_output(
                 mss_result, y
             )
+
+            if self.err_tol is not None and regressor_matrix.shape[1] < n_theta:
+                # Early stopping returned the prefix already scored at the last order.
+                return output_vector[:i]
 
             tmp_theta = self.estimator.optimize(regressor_matrix, estimation_target)
 
@@ -670,10 +673,9 @@ class OFRBase(BaseMSS, metaclass=ABCMeta):
             The estimated parameters of the model.
         err : array-like of shape = number_of_model_elements
             The respective ERR calculated for each regressor.
-        info_values : array-like of shape = n_regressor
-            Vector with values of akaike's information criterion
-            for models with N terms (where N is the
-            vector position + 1).
+        info_values : array-like of shape (n_evaluated_orders,)
+            Criterion values for the evaluated orders. Early stopping can
+            return fewer than ``n_info_values`` values.
 
         """
         return self._fit(X, y)
@@ -717,20 +719,26 @@ class OFRBase(BaseMSS, metaclass=ABCMeta):
         if self.order_selection is True:
             self.info_values = self.information_criterion(reg_matrix, y)
 
-        if self.n_terms is None and self.order_selection is True:
+        # Remember the requested limit before fit publishes the selected order.
+        if self.final_model is None or self.n_terms != len(self.final_model):
+            self._requested_n_terms = self.n_terms
+
+        n_terms = self._requested_n_terms if self.err_tol is not None else self.n_terms
+
+        if n_terms is None and self.order_selection is True:
             if self.info_criteria == "apress":
                 # APRESS uses the minimizer of the criterion (eq. 10)
                 xp = get_namespace(self.info_values)
                 model_length = int(_to_numpy(_nanargmin(xp, self.info_values))) + 1
             else:
                 model_length = get_min_info_value(self.info_values)
-            self.n_terms = model_length
-        elif self.n_terms is None and self.order_selection is not True:
-            raise ValueError(
-                "If order_selection is False, you must define n_terms value."
-            )
         else:
-            model_length = self.n_terms
+            # Manual selection can reuse the order from a previous automatic fit.
+            model_length = self.n_terms if n_terms is None else n_terms
+            if model_length is None:
+                raise ValueError(
+                    "If order_selection is False, you must define n_terms value."
+                )
 
         mss_result = self.run_mss_algorithm(reg_matrix, y, model_length)
         self.err, self.pivv, psi, estimation_target = self._unpack_mss_output(
@@ -740,6 +748,7 @@ class OFRBase(BaseMSS, metaclass=ABCMeta):
 
         tmp_piv = self.pivv[0:model_length]
         self.final_model = self.regressor_code[tmp_piv, :].copy()
+        self.n_terms = len(tmp_piv) if self.err_tol is not None else model_length
 
         if include_initial_samples:
             psi = regressors[:, tmp_piv]
