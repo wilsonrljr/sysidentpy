@@ -4,6 +4,10 @@
 
 ### CHANGES
 
+- **Model Structure Selection:**
+    - Fixed the maximum lag calculation for `NAR` and `NFIR` models, including the training set size check in `MetaMSS`. `NAR` now ignores `xlag` and `NFIR` ignores `ylag`. Refitting affected models can use more samples and change the estimates.
+    - Saved models keep their original `max_lag` during prediction. Calling `split_data()` or `data_transform()` on a saved `NARXNN` model recalculates `max_lag` and may change subsequent predictions.
+
 - **Basis Functions:**
     - Fixed a bug in `Bilinear` that could omit valid regressors or add invalid ones for explicit or sparse lags in SISO and MISO models. `Bilinear` now ignores `ylag` when generating `NFIR` terms. Previously saved models keep their original column order. To apply the fix when refitting, use a new `Bilinear` instance.
 

@@ -47,6 +47,18 @@ def get_max_xlag(xlag: int | list | tuple | np.ndarray = 1):
     raise ValueError("Unsupported data type for xlag")
 
 
+def _get_max_lag(xlag, ylag, model_type):
+    """Return the maximum lag used by the model."""
+    if model_type == "NAR":
+        max_lag = get_max_ylag(ylag)
+    elif model_type == "NFIR":
+        max_lag = get_max_xlag(xlag)
+    else:
+        max_lag = max(get_max_xlag(xlag), get_max_ylag(ylag))
+
+    return int(max_lag) if isinstance(max_lag, np.integer) else max_lag
+
+
 def get_lag_from_regressor_code(regressors):
     """Get the maximum lag from array of regressors.
 

@@ -17,6 +17,7 @@ from sysidentpy.tests._array_api_asserts import (
 )
 from sysidentpy.tests.test_narmax_base import create_test_data
 from sysidentpy.utils.generate_data import get_siso_data
+from sysidentpy.utils.save_load import load_model, save_model
 
 x, y, _ = create_test_data()
 train_percentage = 90
@@ -112,6 +113,48 @@ def test_frols_selects_correct_terms_from_zero_initial_conditions():
     assert_allclose(model.err[:2].sum(), 1.0, rtol=1e-12)
     assert_allclose(model.theta, [[0.85], [0.5]], rtol=1e-12)
     assert_allclose(model.predict(X=x_data, y=y_data), y_data, atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("model_type", "xlag", "ylag", "expected"),
+    [("NAR", 2, 1, 7 / 8), ("NFIR", 1, 2, 6 / 5)],
+)
+def test_frols_uses_all_samples_after_active_lag(model_type, xlag, ylag, expected):
+    y_data = np.array([1, 2, 1, 1, 1, 1], dtype=float).reshape(-1, 1)
+    x_data = np.ones_like(y_data) if model_type == "NFIR" else None
+    model = FROLS(
+        model_type=model_type,
+        xlag=xlag,
+        ylag=ylag,
+        n_terms=1,
+        order_selection=False,
+        basis_function=Polynomial(degree=1, include_bias=False),
+        estimator=LeastSquares(),
+    )
+    model.fit(X=x_data, y=y_data)
+
+    assert model.max_lag == 1
+    assert_allclose(model.theta, [[expected]], rtol=1e-12)
+
+
+def test_nar_prediction_preserves_saved_max_lag(tmp_path):
+    model = FROLS(
+        model_type="NAR",
+        ylag=1,
+        xlag=2,
+        n_terms=1,
+        order_selection=False,
+        basis_function=Polynomial(degree=1, include_bias=False),
+        estimator=LeastSquares(),
+    )
+    model.fit(y=np.ones((6, 1)))
+    model.max_lag = 2  # Earlier versions also used xlag for NAR models.
+    file_name = str(tmp_path / "model.syspy")
+    save_model(model=model, file_name=file_name)
+    restored = load_model(file_name=file_name)
+
+    yhat = restored.predict(y=np.array([[1.0], [2.0]]), forecast_horizon=2)
+    assert_allclose(yhat, [[1], [2], [2], [2]], rtol=1e-12)
 
 
 def test_frols_recovers_bilinear_model_with_sparse_output_lags():

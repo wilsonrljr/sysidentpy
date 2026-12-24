@@ -568,6 +568,17 @@ def test_get_max_lag(xlag, ylag, expected):
     assert max_lag == expected
 
 
+@pytest.mark.parametrize(
+    ("model_type", "xlag", "ylag"),
+    [("NAR", 7, [3, 1]), ("NFIR", [[3, 1], [2]], 7)],
+)
+def test_get_max_lag_ignores_unused_lags(model_type, xlag, ylag):
+    regressor = RegressorDictionary(xlag=xlag, ylag=ylag, model_type=model_type)
+    max_lag = regressor._get_max_lag()
+    assert isinstance(max_lag, int)
+    assert max_lag == 3
+
+
 def test_errors():
     assert_raises(
         ValueError,

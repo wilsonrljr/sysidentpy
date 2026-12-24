@@ -827,7 +827,7 @@ def test_fit_lag_nar():
     basis_function = Polynomial(degree=1)
     regressors = regressor_code(
         X=X_train,
-        xlag=2,
+        xlag=3,
         ylag=2,
         model_type="NAR",
         model_representation="neural_network",
@@ -854,7 +854,7 @@ def test_fit_lag_nar():
     model = NARXNN(
         net=NARX(),
         ylag=2,
-        xlag=2,
+        xlag=3,
         basis_function=basis_function,
         model_type="NAR",
         loss_func="mse_loss",
@@ -877,7 +877,7 @@ def test_fit_lag_nfir():
     regressors = regressor_code(
         X=X_train,
         xlag=2,
-        ylag=2,
+        ylag=3,
         model_type="NFIR",
         model_representation="neural_network",
         basis_function=basis_function,
@@ -902,7 +902,7 @@ def test_fit_lag_nfir():
 
     model = NARXNN(
         net=NARX(),
-        ylag=2,
+        ylag=3,
         xlag=2,
         basis_function=basis_function,
         model_type="NFIR",

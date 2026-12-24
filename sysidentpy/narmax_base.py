@@ -34,7 +34,7 @@ from sysidentpy.utils.information_matrix import (
     build_input_matrix,
     build_input_output_matrix,
 )
-from sysidentpy.utils.lags import get_max_xlag, get_max_ylag
+from sysidentpy.utils.lags import _get_max_lag
 from .basis_function import Fourier, Polynomial
 from .basis_function.basis_function_base import BaseBasisFunction
 
@@ -379,8 +379,7 @@ class RegressorDictionary:
         max_lag = int
             The max lag value defined by the user.
         """
-        max_lag = max(get_max_xlag(self.xlag), get_max_ylag(self.ylag))
-        return int(max_lag) if isinstance(max_lag, np.integer) else max_lag
+        return _get_max_lag(self.xlag, self.ylag, self.model_type)
 
 
 class BaseMSS(RegressorDictionary, metaclass=ABCMeta):
