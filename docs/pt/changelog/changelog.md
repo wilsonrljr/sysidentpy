@@ -5,6 +5,14 @@ title: Histórico de Alterações
 
 # Alterações no SysIdentPy
 
+## v0.9.3 (Não lançada)
+
+### MUDANÇAS
+
+#### Funções de Base
+
+- Corrigido um erro na base `Bilinear` que podia excluir regressores válidos ou incluir termos indevidos com atrasos explícitos ou esparsos em modelos SISO e MISO. Em modelos `NFIR`, a base agora ignora `ylag` ao gerar os termos candidatos. Modelos salvos anteriormente mantêm a ordem original das colunas. Para aplicar a correção ao reajustar um modelo, use uma nova instância de `Bilinear`.
+
 ## v0.9.2
 
 ### COLABORADORES

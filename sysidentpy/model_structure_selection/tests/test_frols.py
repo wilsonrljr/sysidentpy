@@ -6,7 +6,7 @@ from numpy.testing import assert_almost_equal, assert_allclose, assert_array_equ
 from numpy.testing import assert_raises
 from sysidentpy import config_context
 from sysidentpy.model_structure_selection import FROLS
-from sysidentpy.basis_function import Polynomial
+from sysidentpy.basis_function import Bilinear, Polynomial
 from sysidentpy.parameter_estimation.estimators import (
     LeastSquares,
     RecursiveLeastSquares,
@@ -112,6 +112,31 @@ def test_frols_selects_correct_terms_from_zero_initial_conditions():
     assert_allclose(model.err[:2].sum(), 1.0, rtol=1e-12)
     assert_allclose(model.theta, [[0.85], [0.5]], rtol=1e-12)
     assert_allclose(model.predict(X=x_data, y=y_data), y_data, atol=1e-12)
+
+
+def test_frols_recovers_bilinear_model_with_sparse_output_lags():
+    x_data = np.random.default_rng(42).uniform(-1, 1, (500, 1))
+    y_data = np.zeros_like(x_data)
+    for k in range(3, len(x_data)):
+        y_data[k] = 0.7 * x_data[k - 1] + 0.5 * y_data[k - 3] * x_data[k - 1]
+
+    model = FROLS(
+        ylag=[1, 3],
+        xlag=1,
+        n_terms=2,
+        order_selection=False,
+        basis_function=Bilinear(),
+        estimator=LeastSquares(),
+    )
+    model.fit(X=x_data[:400], y=y_data[:400])
+
+    assert_array_equal(model.final_model, [[2001, 0], [2001, 1003]])
+    assert_allclose(model.theta, [[0.7], [0.5]], atol=1e-12, rtol=0)
+    assert_allclose(model.err[:2].sum(), 1.0, atol=1e-12, rtol=0)
+    for steps_ahead in (1, 5, None):
+        y_initial = y_data[397:400] if steps_ahead is None else y_data[397:]
+        yhat = model.predict(X=x_data[397:], y=y_initial, steps_ahead=steps_ahead)
+        assert_allclose(yhat[3:], y_data[400:], atol=1e-12, rtol=0)
 
 
 def test_frols_predicts_with_unequal_input_lag_lists():

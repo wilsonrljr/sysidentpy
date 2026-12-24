@@ -203,32 +203,51 @@ def test_regressor_space_polynomial_include_bias_preserves_code_order():
     assert not np.any(np.all(without_bias == 0, axis=1))
 
 
-def test_bilinear_regressor_codes_follow_matrix_order_for_noncontiguous_lags():
+@pytest.mark.parametrize(
+    ("model_type", "ylag", "xlag", "base_codes"),
+    [
+        ("NARMAX", 1, [1, 2], [0, 1001, 2001, 3001, 3002]),
+        ("NFIR", 1, [2, 3], [0, 2001, 2002, 3001, 3002, 3003]),
+        ("NARMAX", [1, 4], [[1, 3], [2]], [0, 1001, 1004, 2001, 2003, 3002]),
+        (
+            "NARMAX",
+            [4, 1],
+            [[3, 1], [2], [5, 1]],
+            [0, 1004, 1001, 2003, 2001, 3002, 4005, 4001],
+        ),
+        ("NFIR", 1, [[1, 3], [2]], [0, 2001, 2003, 3002]),
+    ],
+)
+def test_bilinear_miso_regressor_codes_follow_matrix_order(
+    model_type, ylag, xlag, base_codes
+):
     basis_function = Bilinear(degree=2, include_bias=False)
     dictionary = RegressorDictionary(
-        xlag=[[1, 3], [2]],
-        ylag=[1, 4],
+        xlag=xlag,
+        ylag=ylag,
+        model_type=model_type,
         basis_function=basis_function,
     )
-    data = np.array(
-        [
-            [1.0, 2.0, 3.0, 5.0, 7.0, 11.0],
-            [1.0, 13.0, 17.0, 19.0, 23.0, 29.0],
-            [1.0, 31.0, 37.0, 41.0, 43.0, 47.0],
-        ]
-    )
+    data = np.random.default_rng(42).normal(size=(6, len(base_codes)))
+    data[:, 0] = 1
     feature_matrix = basis_function.fit(
         data,
         max_lag=1,
         ylag=dictionary.ylag,
         xlag=dictionary.xlag,
+        model_type=model_type,
     )
     feature_codes = dictionary.regressor_space(
-        n_inputs=2,
+        n_inputs=len(xlag),
         n_features=feature_matrix.shape[1],
     )
-    x_codes, y_codes = dictionary.create_narmax_code(n_inputs=2)
-    base_codes = np.concatenate(([0], y_codes, x_codes))
+    expected = [
+        [code, other]
+        for code in base_codes[1:]
+        for other in base_codes
+        if code // 1000 > other // 1000
+    ]
+    assert sorted(feature_codes.tolist()) == sorted(expected)
     code_to_column = {int(code): column for column, code in enumerate(base_codes)}
     column_indices = np.array(
         [

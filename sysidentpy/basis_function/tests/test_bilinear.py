@@ -1,6 +1,8 @@
-import pytest
 import numpy as np
-from sysidentpy.basis_function import Bilinear  # Replace with actual import path
+import pytest
+
+from sysidentpy.basis_function import Bilinear
+from sysidentpy.utils.save_load import load_model, save_model
 
 
 def test_bilinear_init():
@@ -22,6 +24,60 @@ def test_bilinear_fit():
 
     assert transformed.shape[0] == data.shape[0] - max_lag
     assert transformed.shape[1] > 0  # Ensure non-empty feature matrix
+
+
+@pytest.mark.parametrize(
+    ("model_type", "ylag", "xlag", "expected"),
+    [
+        ("NARMAX", [1, 3], 1, [1, 2, 3, 5, 10, 15]),
+        ("NARMAX", 1, [1, 2], [1, 2, 3, 5, 6, 10]),
+        ("NARMAX", 1, [2, 1], [1, 2, 3, 5, 6, 10]),
+        ("NARMAX", 1, [1, 1], [1, 2, 3, 5, 6, 10, 15]),
+        ("NAR", [3, 1, 5], 1, [1, 2, 3, 5]),
+        ("NFIR", 1, 3, [1, 2, 3, 5]),
+        ("NFIR", 1, [[1, 2], [1]], [1, 2, 3, 5, 10, 15]),
+    ],
+)
+def test_bilinear_products_between_signals(model_type, ylag, xlag, expected):
+    data = np.array([[1.0, 2.0, 3.0, 5.0]])
+    basis = Bilinear()
+    features = basis.fit(data, 0, ylag, xlag, model_type)
+    np.testing.assert_array_equal(np.sort(features[0]), expected)
+
+    selected = basis.transform(data, 0, ylag, xlag, model_type, [2, 0, 2])
+    np.testing.assert_array_equal(selected, features[:, [2, 0, 2]])
+
+
+@pytest.mark.parametrize(("ylag", "xlag"), [(1.5, 1), (1, 1.5), (1, "1")])
+def test_bilinear_rejects_non_integer_lag_counts(ylag, xlag):
+    with pytest.raises(TypeError):
+        Bilinear().fit(np.ones((2, 3)), ylag=ylag, xlag=xlag)
+
+
+@pytest.mark.parametrize("degree", [2, 3, 4])
+def test_bilinear_explicit_input_lags_preserve_column_order(degree):
+    basis = Bilinear(degree=degree, include_bias=False)
+    data = np.array([[1.0, 2.0, 3.0, 5.0]])
+    expected = basis.fit(data, max_lag=0, xlag=2)
+    actual = basis.fit(data, max_lag=0, xlag=[np.int64(1), np.int64(2)])
+    np.testing.assert_array_equal(actual, expected)
+
+
+def test_bilinear_saved_basis_preserves_lag_layout(tmp_path):
+    data = np.array([[1.0, 2.0, 3.0, 5.0]])
+    basis = Bilinear()
+    legacy = Bilinear()
+    del legacy._use_lag_counts
+
+    file_name = str(tmp_path / "bilinear.syspy")
+    save_model(model=(basis, legacy), file_name=file_name)
+    restored, restored_legacy = load_model(file_name=file_name)
+
+    expected = basis.fit(data, max_lag=0, ylag=[1, 3])
+    actual = restored.transform(data, max_lag=0, ylag=[1, 3])
+    np.testing.assert_array_equal(actual, expected)
+    old = restored_legacy.transform(data, max_lag=0, ylag=[1, 3])
+    np.testing.assert_array_equal(old, [[2, 3, 5, 1]])
 
 
 def test_bilinear_transform():
