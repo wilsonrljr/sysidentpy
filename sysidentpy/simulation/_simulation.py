@@ -150,7 +150,7 @@ class SimulateNARMAX(BaseMSS):
         Whether to estimate model parameters. Set to `True` unless pre-estimated
         parameters are provided.
     calculate_err : bool, default=False
-        If `True`, uses the Error Reduction Ratio (ERR) algorithm to select regressors.
+        If `True`, stores ERR values in `model_code` order during parameter estimation.
     model_type : str, default="NARMAX"
         Defines the model type. Supported values: `"NARMAX"`, `"ARX"`, `"OE"`, etc.
     basis_function : Polynomial or Fourier, default=Polynomial()
@@ -521,9 +521,10 @@ class SimulateNARMAX(BaseMSS):
                 predefined_regressors=self.pivv,
             )
 
-            _, self.err, _, _ = self.error_reduction_ratio(
+            _, err, piv, _ = self.error_reduction_ratio(
                 psi, y_train, self.n_terms, self.final_model
             )
+            self.err = xp.take(err, xp.argsort(piv), axis=0)
             self.theta = self.estimator.optimize(
                 psi, xp.reshape(y_train[self.max_lag :, 0], (-1, 1))
             )
