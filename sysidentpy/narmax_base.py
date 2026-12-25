@@ -744,6 +744,14 @@ class BaseMSS(RegressorDictionary, metaclass=ABCMeta):
             return 0
         return self.n_inputs
 
+    def _promote_err_target(self, xp, y, dtype):
+        """Promote integer targets before squaring and applying Householder updates."""
+        if _is_numpy_namespace(xp):
+            return y.astype(float) if y.dtype.kind in "biu" else y
+        if xp.isdtype(y.dtype, ("bool", "integral")):
+            return xp.astype(y, self._prediction_dtype(xp, dtype))
+        return y
+
     def _prediction_dtype(self, xp, *dtypes):
         """Resolve a floating compute dtype for prediction operands."""
         normalized_dtypes = []

@@ -114,6 +114,29 @@ def test_frols_preserves_error_reduction_with_integer_targets(backend_name, dtyp
     assert float(xp.sum(model.err)) == pytest.approx(1.0, rel=1e-12)
 
 
+@pytest.mark.parametrize("backend_name", ["numpy", "array_api_strict", "torch"])
+def test_err_and_information_criterion_with_integer_targets(backend_name):
+    xp = pytest.importorskip(backend_name)
+    psi = xp.asarray([[1, 0, 0], [1, 1, 0], [0, 0, 1], [0, 0, 0]], dtype=xp.float64)
+    y = xp.asarray([[0], [0], [12], [24], [0], [0]], dtype=xp.uint8)
+    model = FROLS(
+        xlag=2,
+        ylag=1,
+        err_tol=0.98,
+        info_criteria="apress",
+        n_info_values=3,
+        estimator=LeastSquares(),
+    )
+    with config_context(array_api_dispatch=True):
+        err, piv, _ = model.error_reduction_ratio(psi, y, 3)
+        info = model.information_criterion(psi, y)
+
+    # The first projection reduces the residual energy from 720 to 72.
+    xp_assert_allclose(err, np.array([0.9, 0.1, 0.0]))
+    xp_assert_array_equal(piv, [0, 1])
+    xp_assert_allclose(info, np.array([32.0, 0.0]), atol=1e-12)
+
+
 @pytest.mark.parametrize("backend_name", ["array_api_strict", "torch"])
 def test_frols_one_step_prediction_promotes_integer_targets(backend_name):
     xp = pytest.importorskip(backend_name)
