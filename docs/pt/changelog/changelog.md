@@ -12,6 +12,7 @@ title: Histórico de Alterações
 #### Seleção de Estrutura de Modelo
 
 - `FROLS`, `UOFR`, `OSF`, `OIF` e `OOS` (`O2S`) agora convertem saídas inteiras para ponto flutuante antes do ajuste. Essa mudança pode alterar os termos selecionados ao reajustar um modelo.
+- Corrigido o cálculo do ERR com saídas inteiras em `SimulateNARMAX` e nas chamadas diretas de `error_reduction_ratio()` e `information_criterion()`.
 - Corrigida a predição de um passo à frente com saídas inteiras e despacho Array API habilitado.
 - Com `err_tol`, `FROLS`, `UOFR` e `MERR` agora respeitam o limite solicitado de termos em ajustes consecutivos. A seleção automática compara apenas as ordens avaliadas até atingir o limiar. A curva `info_values` pode ter menos pontos que `n_info_values`. O cálculo direto do ERR deixa de alterar `n_terms`.
 - **Quebra de compatibilidade para modelos salvos.** Modelos `FROLS`, `UOFR`, `MERR`, `OSF`, `OIF` e `OOS` (`O2S`) já ajustados continuam disponíveis para predição. Para chamar `fit()` novamente com `err_tol` ativo, crie uma nova instância com a configuração original. Modelos salvos antes da v0.9.3 não guardam o valor solicitado de `n_terms` separadamente da ordem selecionada.

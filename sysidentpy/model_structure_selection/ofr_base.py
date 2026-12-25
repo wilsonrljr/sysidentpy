@@ -484,6 +484,7 @@ class OFRBase(BaseMSS, metaclass=ABCMeta):
         """
         xp = get_namespace(psi, y)
         target_device = _device(psi, y)
+        y = self._promote_err_target(xp, y, psi.dtype)
         squared_y = xp.sum(y[self.max_lag :, :] ** 2)
         squared_y = max(float(squared_y), float(np.finfo(np.float64).eps))
         tmp_psi = _copy(xp, psi)
@@ -597,6 +598,7 @@ class OFRBase(BaseMSS, metaclass=ABCMeta):
 
         """
         xp = get_namespace(x, y)
+        y = self._promote_err_target(xp, y, x.dtype)
         if self.n_info_values is not None and self.n_info_values > x.shape[1]:
             self.n_info_values = x.shape[1]
             warnings.warn(
@@ -691,13 +693,8 @@ class OFRBase(BaseMSS, metaclass=ABCMeta):
         if y is None:
             raise ValueError("y cannot be None")
 
-        # ERR squares the target and stores fractional Householder updates.
         xp = get_namespace(X, y)
-        if _is_numpy_namespace(xp):
-            if y.dtype.kind in "biu":
-                y = y.astype(float)
-        elif xp.isdtype(y.dtype, ("bool", "integral")):
-            y = xp.astype(y, self._prediction_dtype(xp, getattr(X, "dtype", None)))
+        y = self._promote_err_target(xp, y, getattr(X, "dtype", None))
 
         self.max_lag = self._get_max_lag()
         lagged_data = build_lagged_matrix(X, y, self.xlag, self.ylag, self.model_type)

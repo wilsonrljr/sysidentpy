@@ -6,6 +6,7 @@
 
 - **Model Structure Selection:**
     - `FROLS`, `UOFR`, `OSF`, `OIF` and `OOS` (`O2S`) now convert integer targets to floating point before fitting. This can change the terms selected when refitting a model.
+    - Fixed ERR calculations with integer targets in `SimulateNARMAX` and direct calls to `error_reduction_ratio()` and `information_criterion()`.
     - Fixed one-step-ahead prediction with integer targets when Array API dispatch is enabled.
     - With `err_tol`, `FROLS`, `UOFR` and `MERR` now respect the requested term limit across fits. Automatic order selection compares only the orders reached before or at the threshold. The `info_values` curve can be shorter than `n_info_values`. Direct ERR calculations no longer change `n_terms`.
     - **Breaking change for saved models.** You can still use previously fitted `FROLS`, `UOFR`, `MERR`, `OSF`, `OIF` and `OOS` (`O2S`) models for prediction. To call `fit()` again with `err_tol` enabled, create a new instance with the original settings. Models saved before v0.9.3 do not store the requested `n_terms` separately from the fitted order.

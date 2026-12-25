@@ -584,6 +584,7 @@ class SimulateNARMAX(BaseMSS):
 
         """
         xp = get_namespace(psi, y)
+        y = self._promote_err_target(xp, y, psi.dtype)
         squared_y = xp.sum(y[self.max_lag :, :] ** 2)
         squared_y = float(
             max(float(_to_numpy(squared_y)), float(np.finfo(np.float64).eps))
