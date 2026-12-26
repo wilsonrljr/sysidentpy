@@ -5,7 +5,7 @@ title: Histórico de Alterações
 
 # Alterações no SysIdentPy
 
-## v0.9.3 (Não lançada)
+## v0.9.3
 
 ### COLABORADORES
 
