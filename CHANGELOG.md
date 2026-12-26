@@ -1,6 +1,6 @@
 # Changes in SysIdentPy
 
-## v0.9.3 (Unreleased)
+## v0.9.3
 
 ### CONTRIBUTORS
 
