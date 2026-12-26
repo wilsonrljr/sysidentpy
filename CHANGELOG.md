@@ -2,24 +2,46 @@
 
 ## v0.9.3 (Unreleased)
 
+### CONTRIBUTORS
+
+- JING Huihao (Egbertjing)
+- Tuhin Chakrabarty (Tuhin-SnapD)
+- Wilson Rocha Lacerda Junior (wilsonrljr)
+
 ### CHANGES
 
 - **Model Structure Selection:**
-    - `FROLS`, `UOFR`, `OSF`, `OIF` and `OOS` (`O2S`) now convert integer targets to floating point before fitting. This can change the terms selected when refitting a model.
-    - Fixed ERR calculations with integer targets in `SimulateNARMAX` and direct calls to `error_reduction_ratio()` and `information_criterion()`.
-    - Fixed one-step-ahead prediction with integer targets when Array API dispatch is enabled.
+    - Fixed Householder reflections for vectors with a zero first element, zero vectors and values at very large or small scales.
+    - Fixed ERR values for unselected terms and preserved `float64` precision when computing the sum of squared outputs with PyTorch.
     - With `err_tol`, `FROLS`, `UOFR` and `MERR` now respect the requested term limit across fits. Automatic order selection compares only the orders reached before or at the threshold. The `info_values` curve can be shorter than `n_info_values`. Direct ERR calculations no longer change `n_terms`.
-    - **Breaking change for saved models.** You can still use previously fitted `FROLS`, `UOFR`, `MERR`, `OSF`, `OIF` and `OOS` (`O2S`) models for prediction. To call `fit()` again with `err_tol` enabled, create a new instance with the original settings. Models saved before v0.9.3 do not store the requested `n_terms` separately from the fitted order.
-    - Fixed the maximum lag calculation for `NAR` and `NFIR` models, including the training set size check in `MetaMSS`. `NAR` now ignores `xlag` and `NFIR` ignores `ylag`. Refitting affected models can use more samples and change the estimates.
-    - Saved models keep their original `max_lag` during prediction. Calling `split_data()` or `data_transform()` on a saved `NARXNN` model recalculates `max_lag` and may change subsequent predictions.
+    - `FROLS`, `UOFR`, `OSF`, `OIF` and `OOS` (`O2S`) now convert integer targets to floating point before fitting. Fixed direct calls to `error_reduction_ratio()` and `information_criterion()` with integer targets.
+    - Fixed one-step-ahead prediction with integer targets when Array API dispatch is enabled.
+
+- **Simulation:**
+    - `SimulateNARMAX` now reports ERR values in the order of the regressors in `model_code`. Fixed the ERR calculation with integer targets.
 
 - **Basis Functions:**
     - Fixed a bug in `Bilinear` that could omit valid regressors or add invalid ones for explicit or sparse lags in SISO and MISO models. `Bilinear` now ignores `ylag` when generating `NFIR` terms. Previously saved models keep their original column order. To apply the fix when refitting, use a new `Bilinear` instance.
+
+- **Regressor Utilities:**
+    - Fixed the maximum lag calculation for MISO systems with lag lists of different lengths.
+    - `NAR` now ignores `xlag` and `NFIR` ignores `ylag` when computing `max_lag`, including the training set size check in `MetaMSS`. If the unused lag was larger, the fit now includes samples that were previously skipped.
+    - Building the lagged matrix now rejects empty lag lists and repeated, non-integer or non-positive lags. Regressor codes now support NumPy integers in lag lists.
+
+- **Residual Analysis:**
+    - Fixed the input mean in the cross-correlation between inputs and residuals. Each lag now uses only the overlapping samples.
 
 - **Regression Metrics:**
     - Fixed integer overflow in regression metrics. `forecast_error` now returns floating-point residuals for integer inputs.
     - Fixed `median_absolute_error` for multidimensional arrays with Array API backends.
     - Improved the accuracy of `mean_squared_log_error` for values close to zero.
+
+- **Compatibility:**
+    - You can still use `predict()` with `FROLS`, `UOFR`, `MERR`, `OSF`, `OIF` and `OOS` (`O2S`) models saved before v0.9.3. To refit one of these models with `err_tol` enabled, create a new instance with the original settings. Earlier versions did not store the requested `n_terms` separately from the number of selected terms.
+    - Saved models keep their original `max_lag` during prediction. In `NARXNN`, `split_data()` and `data_transform()` recalculate `max_lag`. If the value changes, subsequent predictions may differ.
+
+- **Documentation & Examples:**
+    - Clarified how `err_tol` and `n_terms` affect model selection in the book and the Silver Box example. Updated the information criteria plots to show only the orders evaluated.
 
 ## v0.9.2
 
