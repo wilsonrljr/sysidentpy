@@ -7,25 +7,54 @@ title: Histórico de Alterações
 
 ## v0.9.3 (Não lançada)
 
+### COLABORADORES
+
+- JING Huihao (Egbertjing)
+- Tuhin Chakrabarty (Tuhin-SnapD)
+- Wilson Rocha Lacerda Junior (wilsonrljr)
+
 ### MUDANÇAS
 
 #### Seleção de Estrutura de Modelo
 
-- `FROLS`, `UOFR`, `OSF`, `OIF` e `OOS` (`O2S`) agora convertem saídas inteiras para ponto flutuante antes do ajuste. Essa mudança pode alterar os termos selecionados ao reajustar um modelo.
-- Corrigido o cálculo do ERR com saídas inteiras em `SimulateNARMAX` e nas chamadas diretas de `error_reduction_ratio()` e `information_criterion()`.
-- Corrigida a predição de um passo à frente com saídas inteiras e despacho Array API habilitado.
+- Corrigidas as reflexões de Householder para vetores com o primeiro elemento igual a zero, vetores nulos e valores de magnitude muito alta ou muito baixa.
+- Corrigidos os valores de ERR dos termos não selecionados e preservada a precisão de `float64` no cálculo da soma dos quadrados das saídas com PyTorch.
 - Com `err_tol`, `FROLS`, `UOFR` e `MERR` agora respeitam o limite solicitado de termos em ajustes consecutivos. A seleção automática compara apenas as ordens avaliadas até atingir o limiar. A curva `info_values` pode ter menos pontos que `n_info_values`. O cálculo direto do ERR deixa de alterar `n_terms`.
-- **Quebra de compatibilidade para modelos salvos.** Modelos `FROLS`, `UOFR`, `MERR`, `OSF`, `OIF` e `OOS` (`O2S`) já ajustados continuam disponíveis para predição. Para chamar `fit()` novamente com `err_tol` ativo, crie uma nova instância com a configuração original. Modelos salvos antes da v0.9.3 não guardam o valor solicitado de `n_terms` separadamente da ordem selecionada.
+- `FROLS`, `UOFR`, `OSF`, `OIF` e `OOS` (`O2S`) agora convertem saídas inteiras para ponto flutuante antes do ajuste. Corrigidas as chamadas diretas de `error_reduction_ratio()` e `information_criterion()` com saídas inteiras.
+- Corrigida a predição de um passo à frente com saídas inteiras e despacho Array API habilitado.
+
+#### Simulação
+
+- O `SimulateNARMAX` agora apresenta os valores de ERR na ordem dos regressores em `model_code`. Corrigido o cálculo do ERR com saídas inteiras.
 
 #### Funções de Base
 
 - Corrigido um erro na base `Bilinear` que podia excluir regressores válidos ou incluir termos indevidos com atrasos explícitos ou esparsos em modelos SISO e MISO. Em modelos `NFIR`, a base agora ignora `ylag` ao gerar os termos candidatos. Modelos salvos anteriormente mantêm a ordem original das colunas. Para aplicar a correção ao reajustar um modelo, use uma nova instância de `Bilinear`.
+
+#### Utilitários de Regressores
+
+- Corrigido o cálculo do atraso máximo em sistemas MISO com listas de atrasos de comprimentos diferentes.
+- No cálculo de `max_lag`, modelos `NAR` agora ignoram `xlag` e modelos `NFIR` ignoram `ylag`, inclusive na verificação do tamanho do conjunto de treinamento em `MetaMSS`. Quando o maior atraso era o da variável não utilizada, o ajuste agora aproveita amostras que antes eram descartadas.
+- A construção da matriz de dados defasados agora rejeita listas vazias e atrasos repetidos, não inteiros ou não positivos. A geração dos códigos dos regressores agora aceita inteiros NumPy nas listas de atrasos.
+
+#### Análise de Resíduos
+
+- Corrigida a média da entrada na correlação cruzada entre entradas e resíduos. Para cada atraso, o cálculo agora considera apenas as amostras sobrepostas.
 
 #### Métricas de Regressão
 
 - Corrigido o overflow de inteiros nas métricas de regressão. Para entradas inteiras, `forecast_error` agora retorna resíduos em ponto flutuante.
 - Corrigido o cálculo de `median_absolute_error` para arrays multidimensionais com backends da Array API.
 - Melhorada a precisão de `mean_squared_log_error` para valores próximos de zero.
+
+#### Compatibilidade
+
+- Você pode continuar usando `predict()` com modelos `FROLS`, `UOFR`, `MERR`, `OSF`, `OIF` e `OOS` (`O2S`) salvos antes da v0.9.3. Para reajustar um desses modelos com `err_tol` ativo, crie uma nova instância com a configuração original. As versões anteriores não guardavam o valor solicitado de `n_terms` separadamente do número de termos selecionados.
+- Modelos salvos mantêm o `max_lag` original durante a predição. Em modelos `NARXNN`, `split_data()` e `data_transform()` recalculam `max_lag`. Se o valor mudar, as predições seguintes podem ser diferentes.
+
+#### Documentação e Exemplos
+
+- Esclarecido o efeito de `err_tol` e `n_terms` na seleção do modelo no livro e no exemplo do sistema Silver Box. Atualizados os gráficos dos critérios de informação para mostrar apenas as ordens avaliadas.
 
 ## v0.9.2
 
