@@ -195,7 +195,7 @@ separadamente para cada entrada, em vez de passar a matriz completa como `arr`.
 As duas funções retornam uma tupla na ordem `correlation, upper_bound, lower_bound`. Para uma série residual com $N$ amostras, a implementação usa os limites aproximados
 
 $$
-\pm\frac{1.96}{\sqrt{2N-1}}.
+\pm\frac{1.96}{\sqrt{N}}.
 \tag{9.3}
 $$
 
