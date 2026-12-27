@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from numpy.testing import assert_almost_equal, assert_equal
+from numpy.testing import assert_allclose, assert_almost_equal, assert_equal
 
 from sysidentpy import config_context
 from sysidentpy.residues.residues_correlation import (
@@ -19,8 +19,8 @@ def test_compute_residues_autocorrelation():
     b = np.array([1, 2, 3, 4])
     ee, upper, lower = compute_residues_autocorrelation(a, b)
     assert_almost_equal(ee, np.array([1, -0.5, 0, 0]))
-    assert_almost_equal(upper, 0.7408103670980853, decimal=7)
-    assert_almost_equal(lower, -0.7408103670980853, decimal=7)
+    assert_almost_equal(upper, 0.98, decimal=7)
+    assert_almost_equal(lower, -0.98, decimal=7)
 
 
 def test_calculate_residues():
@@ -42,8 +42,8 @@ def test_compute_cross_correlation():
     c = np.array([10, 22, 11, 9])
     ccf, upper, lower = compute_cross_correlation(a, b, c)
     assert_almost_equal(ccf, np.array([0.74161985, -0.90112711]), decimal=7)
-    assert_almost_equal(upper, 0.7408103670980853, decimal=7)
-    assert_almost_equal(lower, -0.7408103670980853, decimal=7)
+    assert_almost_equal(upper, 0.98, decimal=7)
+    assert_almost_equal(lower, -0.98, decimal=7)
 
 
 def test_input_ccf():
@@ -73,6 +73,24 @@ def test_normalized_correlation_lagged_copy():
         assert_almost_equal(ccf[i], np.corrcoef(u[:-i], e[i:])[0, 1])
 
 
+def test_confidence_bounds_cover_white_noise():
+    # Correlations of independent series have a standard deviation of 1/sqrt(N),
+    # so about 95% of them must be inside the bounds
+    rng = np.random.default_rng(42)
+    n_samples, n_series, lags = 400, 200, slice(1, 21)
+    yhat = np.zeros(n_samples)
+    acf_inside, ccf_inside = [], []
+    for _ in range(n_series):
+        e, u = rng.normal(size=(2, n_samples))
+        acf, upper, lower = compute_residues_autocorrelation(e, yhat)
+        acf_inside.append((acf[lags] > lower) & (acf[lags] < upper))
+        ccf, upper, lower = compute_cross_correlation(e, yhat, u)
+        ccf_inside.append((ccf[lags] > lower) & (ccf[lags] < upper))
+
+    assert_allclose(np.mean(acf_inside), 0.95, atol=0.02)
+    assert_allclose(np.mean(ccf_inside), 0.95, atol=0.02)
+
+
 def test_compute_cross_correlation_accepts_array_api_strict():
     xp = pytest.importorskip("array_api_strict")
     y = np.array([1.0, 3.0, 2.0, 4.0])
@@ -85,8 +103,8 @@ def test_compute_cross_correlation_accepts_array_api_strict():
         )
 
     xp_assert_allclose(ccf, np.array([0.74161985, -0.90112711]), rtol=1e-7)
-    assert_almost_equal(upper, 0.7408103670980853, decimal=7)
-    assert_almost_equal(lower, -0.7408103670980853, decimal=7)
+    assert_almost_equal(upper, 0.98, decimal=7)
+    assert_almost_equal(lower, -0.98, decimal=7)
 
 
 def test_residues_autocorrelation_preserves_array_api_namespace():
@@ -101,5 +119,5 @@ def test_residues_autocorrelation_preserves_array_api_namespace():
 
     assert hasattr(e_acf, "__array_namespace__")
     xp_assert_allclose(e_acf, np.array([1.0, -0.5, 0.0, 0.0]))
-    assert_almost_equal(upper, 0.7408103670980853, decimal=7)
-    assert_almost_equal(lower, -0.7408103670980853, decimal=7)
+    assert_almost_equal(upper, 0.98, decimal=7)
+    assert_almost_equal(lower, -0.98, decimal=7)

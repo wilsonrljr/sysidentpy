@@ -45,7 +45,7 @@ def compute_residues_autocorrelation(y, yhat):
         / unnormalized_e_acf[half_of_symmetry_autocorr]
     )
 
-    upper_bound = 1.96 / float(xp.sqrt(xp.asarray(float(unnormalized_e_acf.shape[0]))))
+    upper_bound = 1.96 / float(xp.sqrt(xp.asarray(float(e.shape[0]))))
     lower_bound = upper_bound * (-1)
     return e_acf, upper_bound, lower_bound
 
@@ -115,7 +115,7 @@ def compute_cross_correlation(y, yhat, arr):
         Lower bound for the confidence interval.
     """
     e = calculate_residues(y, yhat)
-    n = e.shape[0] * 2 - 1
+    n = e.shape[0]
     ccf, upper_bound, lower_bound = _input_ccf(e, arr, n)
     return ccf, upper_bound, lower_bound
 
@@ -130,7 +130,7 @@ def _input_ccf(e, a, n):
     a : array-like of shape (n_samples,)
         Another array to compute the cross-correlation with.
     n : int
-        Length of the cross-correlation function.
+        Number of samples used in the confidence bounds.
 
     Returns
     -------

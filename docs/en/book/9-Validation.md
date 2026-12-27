@@ -195,7 +195,7 @@ each input instead of passing the complete input matrix as `arr`.
 Both functions return a tuple in the order `correlation, upper_bound, lower_bound`. For a residual series with $N$ samples, the implementation uses the approximate bounds
 
 $$
-\pm\frac{1.96}{\sqrt{2N-1}}.
+\pm\frac{1.96}{\sqrt{N}}.
 \tag{9.3}
 $$
 
