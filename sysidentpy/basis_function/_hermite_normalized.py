@@ -30,7 +30,7 @@ class HermiteNormalized(BaseBasisFunction):
 
     Parameters
     ----------
-    degree : int, default=2
+    degree : int, default=1
         The maximum degree of the Hermite polynomial basis functions to be generated.
 
     include_bias : bool, default=True
