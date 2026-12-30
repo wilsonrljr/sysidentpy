@@ -37,7 +37,7 @@ class Fourier(BaseBasisFunction):
 
     Parameters
     ----------
-    degree : int (max_degree), default=2
+    degree : int (max_degree), default=1
         The maximum degree of the polynomial features.
 
     Notes
