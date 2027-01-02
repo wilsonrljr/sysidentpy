@@ -524,6 +524,15 @@ def test_bvls_results():
     assert_almost_equal(model.theta, theta, decimal=2)
 
 
+def test_nnls_results():
+    psi = np.array([[1.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
+    estimator = NonNegativeLeastSquares()
+    theta_est = estimator.optimize(psi, np.array([[2.0], [1.0], [1.0]]))
+    assert_almost_equal(theta_est, np.array([[1.5], [1.0]]))
+    theta_est = estimator.optimize(psi, np.array([[-1.0], [-1.0], [-1.0]]))
+    assert_almost_equal(theta_est, np.zeros((2, 1)))
+
+
 def test_lsmr_results():
     basis_function = Polynomial(degree=2)
     model = FROLS(

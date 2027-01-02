@@ -1808,7 +1808,8 @@ class NonNegativeLeastSquares(BaseEstimator):
         the projected residual ``(A.T @ (A x - b))`` entries. Increasing this
         value relaxes the solution constraints. A typical relaxation value can
         be selected as ``max(m, n) * np.linalg.norm(A, 1) * np.spacing(1.)``.
-        Default is None.
+        Default is None, which uses the SciPy default. SciPy 1.18 removed this
+        option from ``nnls``, so only set it with an older SciPy version.
 
     Attributes
     ----------
@@ -1884,7 +1885,11 @@ class NonNegativeLeastSquares(BaseEstimator):
         _require_numpy_namespace(xp, feature=self.__class__.__name__)
         psi_np = _to_numpy(psi)
         y_np = _to_numpy(y)
-        theta_np, _ = nnls(psi_np, y_np.ravel(), maxiter=self.maxiter, atol=self.atol)
+        # SciPy 1.18 removed ``atol`` from ``nnls``, so pass it only when it is set.
+        nnls_kwargs = {"maxiter": self.maxiter}
+        if self.atol is not None:
+            nnls_kwargs["atol"] = self.atol
+        theta_np, _ = nnls(psi_np, y_np.ravel(), **nnls_kwargs)
         theta_np = theta_np.reshape(-1, 1)
         return xp.asarray(theta_np)
 
